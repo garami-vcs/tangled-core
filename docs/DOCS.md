@@ -2600,6 +2600,11 @@ An end-to-end knot setup requires setting up a machine with
 quite cumbersome. So the Nix flake provides a
 `nixosConfiguration` to do so.
 
+For the native Jujutsu development stack, including Appview,
+Knot, Ashi, HTTPS, authentication, source browsing, and
+`jj uke`, follow [Run the Native Jujutsu Stack
+Locally](native-jj-local.md).
+
 <details>
   <summary><strong>macOS users will have to set up a Nix Builder first</strong></summary>
 
