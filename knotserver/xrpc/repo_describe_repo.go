@@ -30,10 +30,21 @@ func (x *Xrpc) RepoDescribeRepo(w http.ResponseWriter, r *http.Request) {
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
 	}
+	vcs, err := x.Db.GetRepoVCS(repoDid.String())
+	if err != nil {
+		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
+		return
+	}
+	var vcsValue *string
+	if vcs.String() != "git" {
+		value := vcs.String()
+		vcsValue = &value
+	}
 
 	x.writeJson(w, tangled.RepoDescribeRepo_Output{
 		RepoDid:  repoDid.String(),
 		OwnerDid: ownerDid,
 		Rkey:     rkey,
+		Vcs:      vcsValue,
 	})
 }

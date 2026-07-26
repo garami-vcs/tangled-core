@@ -64,6 +64,10 @@ func (x *Xrpc) DeleteBranch(w http.ResponseWriter, r *http.Request) {
 		fail(xrpcerr.RepoNotFoundError)
 		return
 	}
+	if err := x.requireGitRepo(repoDid, "branch deletion"); err != nil {
+		fail(xrpcError(err))
+		return
+	}
 	repoPath, _, _, err := x.Db.ResolveRepoDIDOnDisk(x.Config.Repo.ScanPath, repoDid)
 	if err != nil {
 		fail(xrpcerr.RepoNotFoundError)

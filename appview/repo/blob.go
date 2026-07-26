@@ -47,6 +47,10 @@ func (rp *Repo) Blob(w http.ResponseWriter, r *http.Request) {
 		l.Error("failed to get repo and knot", "err", err)
 		return
 	}
+	if f.IsJujutsu() {
+		rp.nativeRaw(w, r, f)
+		return
+	}
 
 	ref := chi.URLParam(r, "ref")
 	ref, _ = url.PathUnescape(ref)
@@ -234,6 +238,10 @@ func (rp *Repo) RepoBlobRaw(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		l.Error("failed to get repo and knot", "err", err)
 		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if f.IsJujutsu() {
+		rp.nativeRaw(w, r, f)
 		return
 	}
 

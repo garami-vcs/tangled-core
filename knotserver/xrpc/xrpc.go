@@ -16,6 +16,7 @@ import (
 	"tangled.org/core/idresolver"
 	"tangled.org/core/knotserver/config"
 	"tangled.org/core/knotserver/db"
+	"tangled.org/core/knotserver/repohost"
 	"tangled.org/core/knotserver/sandbox"
 	"tangled.org/core/notifier"
 	"tangled.org/core/rbac"
@@ -41,6 +42,7 @@ type Xrpc struct {
 	Resolver    *idresolver.Resolver
 	ServiceAuth *serviceauth.ServiceAuth
 	Sandbox     sandbox.Backend
+	HostDrivers *repohost.Drivers
 }
 
 func (x *Xrpc) Router() http.Handler {
@@ -106,6 +108,13 @@ func (x *Xrpc) parseRepoParam(repo string) (string, error) {
 	}
 
 	if !strings.Contains(repo, "/") {
+		vcs, vcsErr := x.Db.GetRepoVCS(repo)
+		if vcsErr != nil {
+			return "", xrpcerr.RepoNotFoundError
+		}
+		if vcs != repoident.VCSGit {
+			return "", xrpcerr.UnsupportedVCSError(vcs.String(), "Git repository query")
+		}
 		repoPath, _, _, err := x.Db.ResolveRepoDIDOnDisk(x.Config.Repo.ScanPath, repo)
 		if err != nil {
 			return "", xrpcerr.RepoNotFoundError
@@ -118,6 +127,13 @@ func (x *Xrpc) parseRepoParam(repo string) (string, error) {
 
 	repoDid, err := x.Db.GetRepoDid(ownerDid, repoName)
 	if err == nil {
+		vcs, vcsErr := x.Db.GetRepoVCS(repoDid)
+		if vcsErr != nil {
+			return "", xrpcerr.RepoNotFoundError
+		}
+		if vcs != repoident.VCSGit {
+			return "", xrpcerr.UnsupportedVCSError(vcs.String(), "Git repository query")
+		}
 		repoPath, _, _, resolveErr := x.Db.ResolveRepoDIDOnDisk(x.Config.Repo.ScanPath, repoDid)
 		if resolveErr == nil {
 			return repoPath, nil
@@ -144,12 +160,34 @@ func (x *Xrpc) resolveRepoDID(repo *string, ownerDid, name string) (repoident.Re
 	if err != nil {
 		return "", "", err
 	}
+	if err := x.requireGitRepo(repoDid.String(), "Git repository operation"); err != nil {
+		return "", "", err
+	}
 
 	repoPath, _, _, err := x.Db.ResolveRepoDIDOnDisk(x.Config.Repo.ScanPath, repoDid.String())
 	if err != nil {
 		return "", "", err
 	}
 	return repoDid, repoPath, nil
+}
+
+func (x *Xrpc) requireGitRepo(repoDid, operation string) error {
+	vcs, err := x.Db.GetRepoVCS(repoDid)
+	if err != nil {
+		return xrpcerr.RepoNotFoundError
+	}
+	if vcs != repoident.VCSGit {
+		return xrpcerr.UnsupportedVCSError(vcs.String(), operation)
+	}
+	return nil
+}
+
+func xrpcError(err error) xrpcerr.XrpcError {
+	var typed xrpcerr.XrpcError
+	if errors.As(err, &typed) {
+		return typed
+	}
+	return xrpcerr.GenericError(err)
 }
 
 func (x *Xrpc) selectRepoDID(repo *string, ownerDid, name string) (string, error) {

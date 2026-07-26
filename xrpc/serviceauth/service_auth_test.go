@@ -112,3 +112,27 @@ func TestVerifyServiceAuth_GarbageTokenRejected(t *testing.T) {
 		t.Fatalf("status = %d, want 403 for an unverifiable token", rec.Code)
 	}
 }
+
+func TestVerifyMethodOnce_RejectsReplay(t *testing.T) {
+	sa, priv := newTestServiceAuth(t)
+	lxm := syntax.NSID(testLxm)
+	token := signed(t, priv, &lxm)
+	handler := sa.VerifyMethodOnce(lxm)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	request := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/ashi/authorize", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	if first := request(); first.Code != http.StatusOK {
+		t.Fatalf("first status = %d, want 200; body=%s", first.Code, first.Body.String())
+	}
+	if replay := request(); replay.Code != http.StatusForbidden {
+		t.Fatalf("replay status = %d, want 403; body=%s", replay.Code, replay.Body.String())
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/appview/models"
 	"tangled.org/core/appview/state/userutil"
+	"tangled.org/core/repoident"
 )
 
 func (r RepoInfo) owner() string {
@@ -53,8 +54,12 @@ func (r RepoInfo) GetTabs() [][]string {
 	tabs := [][]string{
 		{"overview", "/", "square-chart-gantt"},
 		{"issues", "/issues", "circle-dot"},
-		{"pulls", "/pulls", "git-pull-request"},
-		{"pipelines", "/pipelines", "layers-2"},
+	}
+	if !r.IsJujutsu() {
+		tabs = append(tabs,
+			[]string{"pulls", "/pulls", "git-pull-request"},
+			[]string{"pipelines", "/pipelines", "layers-2"},
+		)
 	}
 
 	if r.Roles.SettingsAllowed() {
@@ -85,6 +90,11 @@ type RepoInfo struct {
 	Source      *models.Repo
 	Ref         string
 	CurrentDir  string
+	VCS         repoident.VCS
+}
+
+func (r RepoInfo) IsJujutsu() bool {
+	return r.VCS == repoident.VCSJujutsu
 }
 
 // each tab on a repo could have some metadata:

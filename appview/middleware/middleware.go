@@ -3,6 +3,7 @@ package middleware
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -28,6 +29,8 @@ import (
 	"tangled.org/core/idresolver"
 	"tangled.org/core/orm"
 	"tangled.org/core/rbac"
+	"tangled.org/core/repoident"
+	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
 type Middleware struct {
@@ -57,6 +60,32 @@ func New(oauth *oauth.OAuth, db *db.DB, enforcer *rbac.Enforcer, acl *knotacl.Se
 }
 
 type middlewareFunc func(http.Handler) http.Handler
+
+// GitRepositoryOnly rejects Git-only appview routes before they call mirror or smart-HTTP
+// services for a native repository.
+func GitRepositoryOnly(operation string) middlewareFunc {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			repo, ok := r.Context().Value("repo").(*models.Repo)
+			if !ok {
+				http.Error(w, "repository context is unavailable", http.StatusInternalServerError)
+				return
+			}
+			if repo.IsJujutsu() {
+				RejectUnsupportedVCS(w, repo.VCS, operation)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// RejectUnsupportedVCS writes the same typed error used by Knot's XRPC boundary.
+func RejectUnsupportedVCS(w http.ResponseWriter, vcs repoident.VCS, operation string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusUnprocessableEntity)
+	_ = json.NewEncoder(w).Encode(xrpcerr.UnsupportedVCSError(vcs.String(), operation))
+}
 
 func AuthMiddleware(o *oauth.OAuth) middlewareFunc {
 	return func(next http.Handler) http.Handler {

@@ -13,6 +13,7 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 	"tangled.org/core/log"
 	"tangled.org/core/orm"
+	"tangled.org/core/repoident"
 )
 
 type DB struct {
@@ -224,6 +225,24 @@ func Setup(ctx context.Context, dbPath string) (*DB, error) {
 		return nil, err
 	}
 
+	if err := orm.RunMigration(conn, logger, "add-vcs-to-repo-keys", func(tx *sql.Tx) error {
+		_, mErr := tx.ExecContext(ctx, `
+			ALTER TABLE repo_keys
+			ADD COLUMN vcs TEXT NOT NULL DEFAULT 'git'
+			CHECK (vcs IN ('git', 'jj'))
+		`)
+		return mErr
+	}); err != nil {
+		return nil, err
+	}
+
+	if err := orm.RunMigration(conn, logger, "add-quarantined-at-to-repo-keys", func(tx *sql.Tx) error {
+		_, mErr := tx.ExecContext(ctx, `ALTER TABLE repo_keys ADD COLUMN quarantined_at DATETIME`)
+		return mErr
+	}); err != nil {
+		return nil, err
+	}
+
 	if err := orm.RunMigration(conn, logger, "add-owner-uid-tables", func(tx *sql.Tx) error {
 		_, mErr := tx.ExecContext(ctx, `
 			CREATE TABLE IF NOT EXISTS owner_uid_assignments (
@@ -334,14 +353,40 @@ func Setup(ctx context.Context, dbPath string) (*DB, error) {
 }
 
 func (d *DB) StoreRepoKey(repoDid string, signingKey []byte, ownerDid, repoName string) error {
-	return d.storeRepoKeyRow(repoDid, signingKey, ownerDid, repoName, "k256")
+	return d.StoreRepoKeyForVCS(repoDid, signingKey, ownerDid, repoName, repoident.VCSGit)
 }
 
 func (d *DB) StoreRepoDidWeb(repoDid, ownerDid, repoName string) error {
-	return d.storeRepoKeyRow(repoDid, nil, ownerDid, repoName, "web")
+	return d.StoreRepoDidWebForVCS(repoDid, ownerDid, repoName, repoident.VCSGit)
 }
 
-func (d *DB) storeRepoKeyRow(repoDid string, signingKey []byte, ownerDid, repoName, keyType string) error {
+func (d *DB) StoreRepoKeyForVCS(
+	repoDid string,
+	signingKey []byte,
+	ownerDid,
+	repoName string,
+	vcs repoident.VCS,
+) error {
+	return d.storeRepoKeyRow(repoDid, signingKey, ownerDid, repoName, "k256", vcs)
+}
+
+func (d *DB) StoreRepoDidWebForVCS(
+	repoDid,
+	ownerDid,
+	repoName string,
+	vcs repoident.VCS,
+) error {
+	return d.storeRepoKeyRow(repoDid, nil, ownerDid, repoName, "web", vcs)
+}
+
+func (d *DB) storeRepoKeyRow(
+	repoDid string,
+	signingKey []byte,
+	ownerDid,
+	repoName,
+	keyType string,
+	vcs repoident.VCS,
+) error {
 	tx, err := d.db.Begin()
 	if err != nil {
 		return err
@@ -349,8 +394,9 @@ func (d *DB) storeRepoKeyRow(repoDid string, signingKey []byte, ownerDid, repoNa
 	defer tx.Rollback()
 
 	if _, err := tx.Exec(
-		`INSERT INTO repo_keys (repo_did, signing_key, owner_did, repo_name, key_type) VALUES (?, ?, ?, ?, ?)`,
-		repoDid, signingKey, ownerDid, repoName, keyType,
+		`INSERT INTO repo_keys (repo_did, signing_key, owner_did, repo_name, key_type, vcs)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+		repoDid, signingKey, ownerDid, repoName, keyType, vcs.String(),
 	); err != nil {
 		return err
 	}
@@ -365,6 +411,39 @@ func (d *DB) storeRepoKeyRow(repoDid string, signingKey []byte, ownerDid, repoNa
 	}
 
 	return tx.Commit()
+}
+
+func (d *DB) GetRepoVCS(repoDid string) (repoident.VCS, error) {
+	var raw string
+	err := d.db.QueryRow(`SELECT vcs FROM repo_keys WHERE repo_did = ?`, repoDid).Scan(&raw)
+	if err != nil {
+		return "", err
+	}
+	return repoident.ParseVCS(raw)
+}
+
+func (d *DB) MarkRepoQuarantined(repoDid string) error {
+	_, err := d.db.Exec(
+		`UPDATE repo_keys
+		 SET quarantined_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+		 WHERE repo_did = ?`,
+		repoDid,
+	)
+	return err
+}
+
+func (d *DB) ClearRepoQuarantine(repoDid string) error {
+	_, err := d.db.Exec(`UPDATE repo_keys SET quarantined_at = NULL WHERE repo_did = ?`, repoDid)
+	return err
+}
+
+func (d *DB) RepoIsQuarantined(repoDid string) (bool, error) {
+	var quarantined bool
+	err := d.db.QueryRow(
+		`SELECT quarantined_at IS NOT NULL FROM repo_keys WHERE repo_did = ?`,
+		repoDid,
+	).Scan(&quarantined)
+	return quarantined, err
 }
 
 func (d *DB) DeleteRepoKey(repoDid string) error {

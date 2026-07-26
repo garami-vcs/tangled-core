@@ -34,6 +34,14 @@
               "type": "string",
               "format": "did",
               "description": "Optional user-provided did:web to use as the repo identity instead of minting a did:plc."
+            },
+            "vcs": {
+              "type": "string",
+              "enum": [
+                "git",
+                "jj"
+              ],
+              "description": "Repository storage kind. Absence means git."
             }
           }
         }

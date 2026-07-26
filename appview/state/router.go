@@ -164,16 +164,21 @@ func (s *State) UserRouter(mw *middleware.Middleware) http.Handler {
 			r.Use(mw.GoImport())
 
 			// These routes get proxied to the knot
-			r.Get("/info/refs", s.InfoRefs)
-			r.Post("/git-upload-archive", s.UploadArchive)
-			r.Post("/git-upload-pack", s.UploadPack)
-			r.Post("/git-receive-pack", s.ReceivePack)
+			r.With(middleware.GitRepositoryOnly("Git smart HTTP")).Get("/info/refs", s.InfoRefs)
+			r.With(middleware.GitRepositoryOnly("Git archive transport")).
+				Post("/git-upload-archive", s.UploadArchive)
+			r.With(middleware.GitRepositoryOnly("Git fetch transport")).
+				Post("/git-upload-pack", s.UploadPack)
+			r.With(middleware.GitRepositoryOnly("Git push transport")).
+				Post("/git-receive-pack", s.ReceivePack)
 
 			r.Group(func(r chi.Router) {
 				r.Use(mw.CanonicalizeRepoURL())
 				r.Mount("/issues", s.IssuesRouter(mw))
-				r.Mount("/pulls", s.PullsRouter(mw))
-				r.Mount("/pipelines", s.PipelinesRouter(mw))
+				r.With(middleware.GitRepositoryOnly("pull requests")).
+					Mount("/pulls", s.PullsRouter(mw))
+				r.With(middleware.GitRepositoryOnly("continuous integration")).
+					Mount("/pipelines", s.PipelinesRouter(mw))
 				r.Mount("/labels", s.LabelsRouter())
 				r.Mount("/", s.RepoRouter(mw))
 			})

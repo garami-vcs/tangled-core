@@ -26,7 +26,7 @@ func bootstrapStream(
 
 	srcs := make(map[ec.Source]struct{}, len(hosts))
 	for _, h := range hosts {
-		src := ec.Source{Kind: kind, Host: h}
+		src := streamSource(kind, h)
 		ec.MigrateLegacyCursor(&cursorStore, src)
 		srcs[src] = struct{}{}
 	}
@@ -42,4 +42,15 @@ func bootstrapStream(
 		Logger:            logger,
 		CursorStore:       &cursorStore,
 	})
+}
+
+func streamSource(kind ec.Kind, host string) ec.Source {
+	switch kind {
+	case ec.KindKnot:
+		return ec.NewKnotSource(host)
+	case ec.KindSpindle:
+		return ec.NewSpindleSource(host)
+	default:
+		return ec.Source{Kind: kind, Host: host}
+	}
 }

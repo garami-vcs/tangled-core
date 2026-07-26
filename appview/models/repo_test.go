@@ -3,6 +3,8 @@ package models
 import (
 	"strings"
 	"testing"
+
+	"tangled.org/core/repoident"
 )
 
 func TestValidateRepoName_ValidRkeys(t *testing.T) {
@@ -82,6 +84,18 @@ func TestCosmeticName_PresentWhenDiffers(t *testing.T) {
 	}
 	if *rec.Name != "MyRepo" {
 		t.Errorf("cosmeticName = %q, want %q", *rec.Name, "MyRepo")
+	}
+}
+
+func TestAsRecord_UsesOptionalVCSForCompatibility(t *testing.T) {
+	gitRecord := (&Repo{}).AsRecord()
+	if gitRecord.Vcs != nil {
+		t.Fatalf("legacy Git record Vcs = %q, want absent", *gitRecord.Vcs)
+	}
+
+	jjRecord := (&Repo{VCS: repoident.VCSJujutsu}).AsRecord()
+	if jjRecord.Vcs == nil || *jjRecord.Vcs != "jj" {
+		t.Fatalf("Jujutsu record Vcs = %v, want jj", jjRecord.Vcs)
 	}
 }
 

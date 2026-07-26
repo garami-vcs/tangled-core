@@ -14,6 +14,7 @@ import (
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/knotserver/config"
 	"tangled.org/core/knotserver/db"
+	"tangled.org/core/repoident"
 )
 
 func newTestXrpc(t *testing.T) *Xrpc {
@@ -55,6 +56,38 @@ func TestRepoDescribeRepo_ReturnsOwner(t *testing.T) {
 	}
 	if out.Rkey != "myrepo" {
 		t.Errorf("Rkey = %q, want myrepo", out.Rkey)
+	}
+	if out.Vcs != nil {
+		t.Errorf("legacy Git Vcs = %q, want absent", *out.Vcs)
+	}
+}
+
+func TestRepoDescribeRepo_ReturnsJujutsuVCS(t *testing.T) {
+	x := newTestXrpc(t)
+	if err := x.Db.StoreRepoKeyForVCS(
+		"did:plc:repo1",
+		[]byte("dummy"),
+		"did:plc:akshay",
+		"myrepo",
+		repoident.VCSJujutsu,
+	); err != nil {
+		t.Fatalf("StoreRepoKeyForVCS: %v", err)
+	}
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/xrpc/sh.tangled.repo.describeRepo?repoDid=did:plc:repo1",
+		nil,
+	)
+	rec := httptest.NewRecorder()
+	x.RepoDescribeRepo(rec, req)
+
+	var out tangled.RepoDescribeRepo_Output
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if out.Vcs == nil || *out.Vcs != "jj" {
+		t.Errorf("Vcs = %v, want jj", out.Vcs)
 	}
 }
 

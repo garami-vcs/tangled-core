@@ -26,6 +26,8 @@ type RepoCreate_Input struct {
 	Rkey string `json:"rkey" cborgen:"rkey"`
 	// source: A source URL to clone from, populate this when forking or importing a repository.
 	Source *string `json:"source,omitempty" cborgen:"source,omitempty"`
+	// vcs: Repository storage kind. Absence means git.
+	Vcs *string `json:"vcs,omitempty" cborgen:"vcs,omitempty"`
 }
 
 // RepoCreate_Output is the output of a sh.tangled.repo.create call.

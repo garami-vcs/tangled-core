@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -172,6 +173,17 @@ type CodeSearchConfig struct {
 	ZoektUrl string `env:"ZOEKT_URL"`
 }
 
+// NativeBrowserConfig controls public, reachability-scoped native repository browsing.
+type NativeBrowserConfig struct {
+	EndpointOverride string        `env:"ENDPOINT"`
+	CacheRoot        string        `env:"CACHE_ROOT"`
+	ExtraCAPath      string        `env:"EXTRA_CA"`
+	MaximumBytes     int64         `env:"MAXIMUM_BYTES, default=268435456"`
+	Timeout          time.Duration `env:"TIMEOUT, default=20s"`
+	HistoryLimit     int           `env:"HISTORY_LIMIT, default=50"`
+	DisplayBytes     int64         `env:"DISPLAY_BYTES, default=1048576"`
+}
+
 type SSHConfig struct {
 	Enabled     bool   `env:"ENABLED, default=false"`
 	ListenAddr  string `env:"LISTEN_ADDR, default=0.0.0.0:3333"`
@@ -193,27 +205,28 @@ func (cfg RedisConfig) ToURL() string {
 }
 
 type Config struct {
-	Core          CoreConfig       `env:",prefix=TANGLED_"`
-	Jetstream     JetstreamConfig  `env:",prefix=TANGLED_JETSTREAM_"`
-	Knotstream    ConsumerConfig   `env:",prefix=TANGLED_KNOTSTREAM_"`
-	Spindlestream ConsumerConfig   `env:",prefix=TANGLED_SPINDLESTREAM_"`
-	Resend        ResendConfig     `env:",prefix=TANGLED_RESEND_"`
-	Posthog       PosthogConfig    `env:",prefix=TANGLED_POSTHOG_"`
-	Camo          CamoConfig       `env:",prefix=TANGLED_CAMO_"`
-	Avatar        AvatarConfig     `env:",prefix=TANGLED_AVATAR_"`
-	OAuth         OAuthConfig      `env:",prefix=TANGLED_OAUTH_"`
-	Redis         RedisConfig      `env:",prefix=TANGLED_REDIS_"`
-	Plc           PlcConfig        `env:",prefix=TANGLED_PLC_"`
-	Pds           PdsConfig        `env:",prefix=TANGLED_PDS_"`
-	Knot          KnotConfig       `env:",prefix=TANGLED_KNOT_"`
-	Cloudflare    Cloudflare       `env:",prefix=TANGLED_CLOUDFLARE_"`
-	Label         LabelConfig      `env:",prefix=TANGLED_LABEL_"`
-	Bluesky       BlueskyConfig    `env:",prefix=TANGLED_BLUESKY_"`
-	Sites         SitesConfig      `env:",prefix=TANGLED_SITES_"`
-	KnotMirror    KnotMirrorConfig `env:",prefix=TANGLED_KNOTMIRROR_"`
-	Ogre          OgreConfig       `env:",prefix=TANGLED_OGRE_"`
-	SSH           SSHConfig        `env:",prefix=TANGLED_SSH_"`
-	CodeSearch    CodeSearchConfig `env:",prefix=TANGLED_CODESEARCH_"`
+	Core          CoreConfig          `env:",prefix=TANGLED_"`
+	Jetstream     JetstreamConfig     `env:",prefix=TANGLED_JETSTREAM_"`
+	Knotstream    ConsumerConfig      `env:",prefix=TANGLED_KNOTSTREAM_"`
+	Spindlestream ConsumerConfig      `env:",prefix=TANGLED_SPINDLESTREAM_"`
+	Resend        ResendConfig        `env:",prefix=TANGLED_RESEND_"`
+	Posthog       PosthogConfig       `env:",prefix=TANGLED_POSTHOG_"`
+	Camo          CamoConfig          `env:",prefix=TANGLED_CAMO_"`
+	Avatar        AvatarConfig        `env:",prefix=TANGLED_AVATAR_"`
+	OAuth         OAuthConfig         `env:",prefix=TANGLED_OAUTH_"`
+	Redis         RedisConfig         `env:",prefix=TANGLED_REDIS_"`
+	Plc           PlcConfig           `env:",prefix=TANGLED_PLC_"`
+	Pds           PdsConfig           `env:",prefix=TANGLED_PDS_"`
+	Knot          KnotConfig          `env:",prefix=TANGLED_KNOT_"`
+	Cloudflare    Cloudflare          `env:",prefix=TANGLED_CLOUDFLARE_"`
+	Label         LabelConfig         `env:",prefix=TANGLED_LABEL_"`
+	Bluesky       BlueskyConfig       `env:",prefix=TANGLED_BLUESKY_"`
+	Sites         SitesConfig         `env:",prefix=TANGLED_SITES_"`
+	KnotMirror    KnotMirrorConfig    `env:",prefix=TANGLED_KNOTMIRROR_"`
+	Ogre          OgreConfig          `env:",prefix=TANGLED_OGRE_"`
+	SSH           SSHConfig           `env:",prefix=TANGLED_SSH_"`
+	CodeSearch    CodeSearchConfig    `env:",prefix=TANGLED_CODESEARCH_"`
+	NativeBrowser NativeBrowserConfig `env:",prefix=TANGLED_NATIVE_BROWSER_"`
 }
 
 func LoadConfig(ctx context.Context) (*Config, error) {
@@ -225,6 +238,21 @@ func LoadConfig(ctx context.Context) (*Config, error) {
 
 	if cfg.Knot.Default == "" {
 		cfg.Knot.Default = consts.DefaultKnot
+	}
+	if cfg.NativeBrowser.CacheRoot == "" {
+		databasePath, err := filepath.Abs(cfg.Core.DbPath)
+		if err != nil {
+			return nil, fmt.Errorf("resolve appview database path: %w", err)
+		}
+		cfg.NativeBrowser.CacheRoot = filepath.Join(
+			filepath.Dir(databasePath),
+			"native-browser-cache",
+		)
+	} else if !filepath.IsAbs(cfg.NativeBrowser.CacheRoot) {
+		return nil, fmt.Errorf("TANGLED_NATIVE_BROWSER_CACHE_ROOT must be absolute")
+	}
+	if cfg.NativeBrowser.ExtraCAPath != "" && !filepath.IsAbs(cfg.NativeBrowser.ExtraCAPath) {
+		return nil, fmt.Errorf("TANGLED_NATIVE_BROWSER_EXTRA_CA must be absolute")
 	}
 
 	return &cfg, nil

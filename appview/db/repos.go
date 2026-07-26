@@ -15,6 +15,7 @@ import (
 	"tangled.org/core/appview/models"
 	"tangled.org/core/appview/pagination"
 	"tangled.org/core/orm"
+	"tangled.org/core/repoident"
 )
 
 func RenameRepo(tx *sql.Tx, did, oldRkey, newRkey, newName string) error {
@@ -122,7 +123,8 @@ func GetReposPaginated(e Execer, page pagination.Page, filters ...orm.Filter) ([
 			topics,
 			source,
 			spindle,
-			repo_did
+			repo_did,
+			vcs
 		from repos
 		%s
 		order by created desc
@@ -140,6 +142,7 @@ func GetReposPaginated(e Execer, page pagination.Page, filters ...orm.Filter) ([
 		var repo models.Repo
 		var createdAt string
 		var description, website, topicStr, source, spindle, repoDid sql.NullString
+		var rawVCS string
 
 		err := rows.Scan(
 			&repo.Id,
@@ -154,6 +157,7 @@ func GetReposPaginated(e Execer, page pagination.Page, filters ...orm.Filter) ([
 			&source,
 			&spindle,
 			&repoDid,
+			&rawVCS,
 		)
 		if err != nil {
 			return nil, err
@@ -182,6 +186,10 @@ func GetReposPaginated(e Execer, page pagination.Page, filters ...orm.Filter) ([
 		}
 		if repoDid.Valid {
 			repo.RepoDid = repoDid.String
+		}
+		repo.VCS, err = repoident.ParseVCS(rawVCS)
+		if err != nil {
+			return nil, fmt.Errorf("invalid repository VCS: %w", err)
 		}
 
 		repo.RepoStats = &models.RepoStats{}
@@ -490,11 +498,12 @@ func GetRepoByAtUri(e Execer, atUri string) (*models.Repo, error) {
 	var nullableRepoDid sql.NullString
 	var nullableSource sql.NullString
 	var nullableSpindle sql.NullString
+	var rawVCS string
 
-	row := e.QueryRow(`select id, did, name, knot, created, rkey, description, website, topics, source, spindle, repo_did from repos where at_uri = ?`, atUri)
+	row := e.QueryRow(`select id, did, name, knot, created, rkey, description, website, topics, source, spindle, repo_did, vcs from repos where at_uri = ?`, atUri)
 
 	var createdAt string
-	if err := row.Scan(&repo.Id, &repo.Did, &repo.Name, &repo.Knot, &createdAt, &repo.Rkey, &nullableDescription, &nullableWebsite, &nullableTopicStr, &nullableSource, &nullableSpindle, &nullableRepoDid); err != nil {
+	if err := row.Scan(&repo.Id, &repo.Did, &repo.Name, &repo.Knot, &createdAt, &repo.Rkey, &nullableDescription, &nullableWebsite, &nullableTopicStr, &nullableSource, &nullableSpindle, &nullableRepoDid, &rawVCS); err != nil {
 		return nil, err
 	}
 	createdAtTime, _ := time.Parse(time.RFC3339, createdAt)
@@ -518,6 +527,11 @@ func GetRepoByAtUri(e Execer, atUri string) (*models.Repo, error) {
 	if nullableRepoDid.Valid {
 		repo.RepoDid = nullableRepoDid.String
 	}
+	vcs, err := repoident.ParseVCS(rawVCS)
+	if err != nil {
+		return nil, fmt.Errorf("invalid repository VCS: %w", err)
+	}
+	repo.VCS = vcs
 
 	return &repo, nil
 }
@@ -529,10 +543,12 @@ func PutRepo(tx *sql.Tx, repo models.Repo) error {
 	}
 	_, err := tx.Exec(
 		`update repos
-		set name = ?, knot = ?, description = ?, website = ?, topics = ?, repo_did = coalesce(?, repo_did)
+		set name = ?, knot = ?, description = ?, website = ?, topics = ?,
+		    repo_did = coalesce(?, repo_did), vcs = ?
 		where did = ? and rkey = ?
 		`,
-		repo.Name, repo.Knot, repo.Description, repo.Website, repo.TopicStr(), repoDid, repo.Did, repo.Rkey,
+		repo.Name, repo.Knot, repo.Description, repo.Website, repo.TopicStr(),
+		repoDid, repo.VCS.String(), repo.Did, repo.Rkey,
 	)
 	return err
 }
@@ -544,9 +560,11 @@ func AddRepo(tx *sql.Tx, repo *models.Repo) error {
 	}
 	result, err := tx.Exec(
 		`insert into repos
-		(did, name, knot, rkey, at_uri, description, website, topics, source, repo_did)
-		values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		repo.Did, repo.Name, repo.Knot, repo.Rkey, repo.RepoAt().String(), repo.Description, repo.Website, repo.TopicStr(), repo.Source, repoDid,
+		(did, name, knot, rkey, at_uri, description, website, topics, source, repo_did, vcs)
+		values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		repo.Did, repo.Name, repo.Knot, repo.Rkey, repo.RepoAt().String(),
+		repo.Description, repo.Website, repo.TopicStr(), repo.Source, repoDid,
+		repo.VCS.String(),
 	)
 	if err != nil {
 		return fmt.Errorf("failed to insert repo: %w", err)
@@ -602,7 +620,8 @@ func GetForksByDid(e Execer, did string) ([]models.Repo, error) {
 	var repos []models.Repo
 
 	rows, err := e.Query(
-		`select distinct r.id, r.did, r.name, r.knot, r.rkey, r.description, r.website, r.created, r.source, r.repo_did
+		`select distinct r.id, r.did, r.name, r.knot, r.rkey, r.description,
+			r.website, r.created, r.source, r.repo_did, r.vcs
 		from repos r
 		left join collaborators c on r.repo_did = c.repo_did
 		where (r.did = ? or c.subject_did = ?)
@@ -623,8 +642,21 @@ func GetForksByDid(e Execer, did string) ([]models.Repo, error) {
 		var nullableWebsite sql.NullString
 		var nullableSource sql.NullString
 		var nullableRepoDid sql.NullString
+		var rawVCS string
 
-		err := rows.Scan(&repo.Id, &repo.Did, &repo.Name, &repo.Knot, &repo.Rkey, &nullableDescription, &nullableWebsite, &createdAt, &nullableSource, &nullableRepoDid)
+		err := rows.Scan(
+			&repo.Id,
+			&repo.Did,
+			&repo.Name,
+			&repo.Knot,
+			&repo.Rkey,
+			&nullableDescription,
+			&nullableWebsite,
+			&createdAt,
+			&nullableSource,
+			&nullableRepoDid,
+			&rawVCS,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -641,6 +673,10 @@ func GetForksByDid(e Execer, did string) ([]models.Repo, error) {
 		}
 		if nullableRepoDid.Valid {
 			repo.RepoDid = nullableRepoDid.String
+		}
+		repo.VCS, err = repoident.ParseVCS(rawVCS)
+		if err != nil {
+			return nil, fmt.Errorf("invalid repository VCS: %w", err)
 		}
 
 		createdAtTime, err := time.Parse(time.RFC3339, createdAt)

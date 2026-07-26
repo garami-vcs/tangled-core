@@ -21,6 +21,8 @@ type RepoDescribeRepo_Output struct {
 	RepoDid  string `json:"repoDid" cborgen:"repoDid"`
 	// rkey: Current rkey of the sh.tangled.repo record tracked by this knot
 	Rkey string `json:"rkey" cborgen:"rkey"`
+	// vcs: Repository storage kind. Legacy repositories are git.
+	Vcs *string `json:"vcs,omitempty" cborgen:"vcs,omitempty"`
 }
 
 // RepoDescribeRepo calls the XRPC method "sh.tangled.repo.describeRepo".

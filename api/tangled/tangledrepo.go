@@ -34,6 +34,8 @@ type Repo struct {
 	Spindle *string `json:"spindle,omitempty" cborgen:"spindle,omitempty"`
 	// topics: Topics related to the repo
 	Topics []string `json:"topics,omitempty" cborgen:"topics,omitempty"`
+	// vcs: Repository storage kind. Absence means git for compatibility.
+	Vcs *string `json:"vcs,omitempty" cborgen:"vcs,omitempty"`
 	// website: Any URI related to the repo
 	Website *string `json:"website,omitempty" cborgen:"website,omitempty"`
 }

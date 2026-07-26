@@ -30,6 +30,16 @@
       dark:text-white shadow-lg
       w-96 md:w-[440px] p-4 rounded drop-shadow overflow-visible">
 
+    {{ if .RepoInfo.IsJujutsu }}
+      <h3 class="text-sm font-semibold text-gray-900 dark:text-white">Clone this Jujutsu repository</h3>
+      {{ $cloneCommand := printf "jj uke clone https://%s/%s" (stripPort $knot) .RepoInfo.RepoDid }}
+      {{ template "cloneUrlItem" (
+        dict
+          "Label" "Jujutsu"
+          "HandleUrl" $cloneCommand
+          "PermaUrl" $cloneCommand
+        ) }}
+    {{ else }}
     <input
       type="checkbox"
       id="permalink-toggle"
@@ -82,6 +92,7 @@
         Download .zip
       </a>
     </div>
+    {{ end }}
   </div>
 
   <style>
@@ -140,4 +151,3 @@
     </div>
   </div>
 {{ end }}
-

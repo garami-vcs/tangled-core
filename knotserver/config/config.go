@@ -9,9 +9,10 @@ import (
 )
 
 type Repo struct {
-	ScanPath   string   `env:"SCAN_PATH, default=/home/git"`
-	Readme     []string `env:"README"`
-	MainBranch string   `env:"MAIN_BRANCH, default=main"`
+	ScanPath        string   `env:"SCAN_PATH, default=/home/git"`
+	Readme          []string `env:"README"`
+	MainBranch      string   `env:"MAIN_BRANCH, default=main"`
+	AshiAdminSocket string   `env:"ASHI_ADMIN_SOCKET, default=/run/ashi/admin.sock"`
 }
 
 type Server struct {

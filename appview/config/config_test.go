@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	"tangled.org/core/consts"
@@ -16,6 +17,34 @@ func TestLoadConfig_DefaultKnotFallsBackToConst(t *testing.T) {
 	}
 	if cfg.Knot.Default != consts.DefaultKnot {
 		t.Fatalf("unset TANGLED_KNOT_DEFAULT = %q, want fallback %q", cfg.Knot.Default, consts.DefaultKnot)
+	}
+}
+
+func TestLoadConfigDefaultsNativeBrowserCacheBesideDatabase(t *testing.T) {
+	databasePath := filepath.Join(t.TempDir(), "appview.db")
+	t.Setenv("TANGLED_DB_PATH", databasePath)
+	t.Setenv("TANGLED_NATIVE_BROWSER_CACHE_ROOT", "")
+
+	cfg, err := LoadConfig(context.Background())
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	want := filepath.Join(filepath.Dir(databasePath), "native-browser-cache")
+	if cfg.NativeBrowser.CacheRoot != want {
+		t.Fatalf("native cache root = %q, want %q", cfg.NativeBrowser.CacheRoot, want)
+	}
+}
+
+func TestLoadConfigRejectsRelativeNativeBrowserPaths(t *testing.T) {
+	t.Setenv("TANGLED_NATIVE_BROWSER_CACHE_ROOT", "relative")
+	if _, err := LoadConfig(context.Background()); err == nil {
+		t.Fatal("LoadConfig accepted a relative native cache root")
+	}
+
+	t.Setenv("TANGLED_NATIVE_BROWSER_CACHE_ROOT", t.TempDir())
+	t.Setenv("TANGLED_NATIVE_BROWSER_EXTRA_CA", "relative")
+	if _, err := LoadConfig(context.Background()); err == nil {
+		t.Fatal("LoadConfig accepted a relative native extra CA path")
 	}
 }
 

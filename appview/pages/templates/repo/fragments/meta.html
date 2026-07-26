@@ -1,8 +1,10 @@
 {{ define "repo/fragments/meta" }}
-    <meta
-        name="vcs:clone"
-        content="https://tangled.org/{{ .RepoInfo.FullName }}"
-    />
+    {{ if not .RepoInfo.IsJujutsu }}
+        <meta
+            name="vcs:clone"
+            content="https://tangled.org/{{ .RepoInfo.FullName }}"
+        />
+    {{ end }}
     <meta
         name="forge:summary"
         content="https://tangled.org/{{ .RepoInfo.FullName }}"
@@ -13,8 +15,9 @@
     />
     <meta
         name="forge:file"
-        content="https://tangled.org/{{ .RepoInfo.FullName }}/blob/{ref}/{path}"
+        content="https://tangled.org/{{ .RepoInfo.FullName }}/{{ if .RepoInfo.IsJujutsu }}tree{{ else }}blob{{ end }}/{ref}/{path}"
     />
+    {{ if not .RepoInfo.IsJujutsu }}
     <meta
         name="forge:line"
         content="https://tangled.org/{{ .RepoInfo.FullName }}/blob/{ref}/{path}#L{line}"
@@ -27,4 +30,5 @@
         name="go-import"
         content="tangled.org/{{ .RepoInfo.FullNameWithoutAt }} git https://tangled.org/{{ .RepoInfo.FullName }}"
     />
+    {{ end }}
 {{ end }}

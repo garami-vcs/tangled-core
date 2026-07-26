@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/bluesky-social/indigo/atproto/syntax"
 	securejoin "github.com/cyphar/filepath-securejoin"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -27,8 +28,10 @@ import (
 	"tangled.org/core/log"
 	"tangled.org/core/notifier"
 	"tangled.org/core/rbac"
+	"tangled.org/core/repoident"
 	"tangled.org/core/tid"
 	"tangled.org/core/workflow"
+	"tangled.org/core/xrpc/serviceauth"
 )
 
 type InternalHandle struct {
@@ -38,6 +41,50 @@ type InternalHandle struct {
 	l   *slog.Logger
 	n   *notifier.Notifier
 	res *idresolver.Resolver
+}
+
+type ashiAuthorizationRequest struct {
+	RepositoryID string `json:"repositoryId"`
+}
+
+type ashiAuthorizationResponse struct {
+	ActorDID string `json:"actorDid"`
+}
+
+func (h *InternalHandle) AuthorizeAshiPush(w http.ResponseWriter, r *http.Request) {
+	actorDID, ok := r.Context().Value(serviceauth.ActorDid).(syntax.DID)
+	if !ok {
+		writeError(w, "missing authenticated actor", http.StatusForbidden)
+		return
+	}
+
+	var request ashiAuthorizationRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.RepositoryID == "" {
+		writeError(w, "repositoryId is required", http.StatusBadRequest)
+		return
+	}
+
+	vcs, err := h.db.GetRepoVCS(request.RepositoryID)
+	if err != nil {
+		writeError(w, "repository not found", http.StatusNotFound)
+		return
+	}
+	if vcs != repoident.VCSJujutsu {
+		writeError(w, "repository is not hosted by Ashi", http.StatusUnprocessableEntity)
+		return
+	}
+
+	allowed, err := h.e.IsPushAllowed(actorDID.String(), rbac.ThisServer, request.RepositoryID)
+	if err != nil {
+		writeError(w, "failed to check repository permissions", http.StatusInternalServerError)
+		return
+	}
+	if !allowed {
+		writeError(w, "push is not allowed", http.StatusForbidden)
+		return
+	}
+
+	writeJSON(w, ashiAuthorizationResponse{ActorDID: actorDID.String()})
 }
 
 func (h *InternalHandle) PushAllowed(w http.ResponseWriter, r *http.Request) {
@@ -605,12 +652,23 @@ func Internal(ctx context.Context, c *config.Config, db *db.DB, e *rbac.Enforcer
 		n:   n,
 		res: res,
 	}
+	ashiAuth := serviceauth.NewServiceAuth(
+		l,
+		res.Directory(),
+		ashiServiceAuthAudience(c),
+	)
+	ashiPushMethod := syntax.NSID("sh.tangled.repo.push")
 
 	r.Get("/push-allowed", h.PushAllowed)
 	r.Get("/keys", h.InternalKeys)
 	r.Get("/guard", h.Guard)
+	r.With(ashiAuth.VerifyMethodOnce(ashiPushMethod)).Post("/ashi/authorize", h.AuthorizeAshiPush)
 	r.Post("/hooks/post-receive", h.PostReceiveHook)
 	r.Mount("/debug", middleware.Profiler())
 
 	return r
+}
+
+func ashiServiceAuthAudience(c *config.Config) string {
+	return c.Server.Did().String()
 }

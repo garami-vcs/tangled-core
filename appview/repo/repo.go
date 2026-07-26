@@ -28,6 +28,7 @@ import (
 	"tangled.org/core/appview/reporesolver"
 	"tangled.org/core/appview/sites"
 	"tangled.org/core/consts"
+	garamibrowser "tangled.org/core/garami/browser"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/ogre"
 	"tangled.org/core/orm"
@@ -45,20 +46,22 @@ import (
 )
 
 type Repo struct {
-	repoResolver *reporesolver.RepoResolver
-	idResolver   *idresolver.Resolver
-	config       *config.Config
-	oauth        *oauth.OAuth
-	pages        *pages.Pages
-	db           *db.DB
-	enforcer     *rbac.Enforcer
-	acl          *knotacl.Service
-	notifier     notify.Notifier
-	logger       *slog.Logger
-	serviceAuth  *serviceauth.ServiceAuth
-	cfClient     *cloudflare.Client
-	ogreClient   *ogre.Client
-	codesearch   *codesearch.CodeSearch
+	repoResolver       *reporesolver.RepoResolver
+	idResolver         *idresolver.Resolver
+	config             *config.Config
+	oauth              *oauth.OAuth
+	pages              *pages.Pages
+	db                 *db.DB
+	enforcer           *rbac.Enforcer
+	acl                *knotacl.Service
+	notifier           notify.Notifier
+	logger             *slog.Logger
+	serviceAuth        *serviceauth.ServiceAuth
+	cfClient           *cloudflare.Client
+	ogreClient         *ogre.Client
+	codesearch         *codesearch.CodeSearch
+	nativeBrowser      *garamibrowser.Service
+	nativeBrowserError error
 
 	knotMirrorXRPC *indigoxrpc.Client
 }
@@ -77,20 +80,37 @@ func New(
 	cfClient *cloudflare.Client,
 	codesearch *codesearch.CodeSearch,
 ) *Repo {
+	nativeBrowser, nativeBrowserError := garamibrowser.NewService(
+		idResolver,
+		garamibrowser.ServiceConfig{
+			EndpointOverride: config.NativeBrowser.EndpointOverride,
+			CacheRoot:        config.NativeBrowser.CacheRoot,
+			ExtraCAPath:      config.NativeBrowser.ExtraCAPath,
+			MaximumBytes:     config.NativeBrowser.MaximumBytes,
+			Timeout:          config.NativeBrowser.Timeout,
+			HistoryLimit:     config.NativeBrowser.HistoryLimit,
+			AllowInsecure:    config.Core.Dev,
+		},
+	)
+	if nativeBrowserError != nil {
+		logger.Warn("native repository browser is unavailable", "err", nativeBrowserError)
+	}
 	return &Repo{
-		oauth:        oauth,
-		repoResolver: repoResolver,
-		pages:        pages,
-		idResolver:   idResolver,
-		config:       config,
-		db:           db,
-		notifier:     notifier,
-		enforcer:     enforcer,
-		acl:          acl,
-		logger:       logger,
-		cfClient:     cfClient,
-		ogreClient:   ogre.NewClient(config.Ogre.Host),
-		codesearch:   codesearch,
+		oauth:              oauth,
+		repoResolver:       repoResolver,
+		pages:              pages,
+		idResolver:         idResolver,
+		config:             config,
+		db:                 db,
+		notifier:           notifier,
+		enforcer:           enforcer,
+		acl:                acl,
+		logger:             logger,
+		cfClient:           cfClient,
+		ogreClient:         ogre.NewClient(config.Ogre.Host),
+		codesearch:         codesearch,
+		nativeBrowser:      nativeBrowser,
+		nativeBrowserError: nativeBrowserError,
 
 		knotMirrorXRPC: newKnotMirrorXRPCClient(config.KnotMirror.Url),
 	}

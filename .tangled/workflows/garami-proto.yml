@@ -1,0 +1,38 @@
+when:
+  - event: ["push", "pull_request"]
+    branch: master
+    paths:
+      - garamiprotos/**
+      - garami/object/**
+
+engine: microvm
+image: nixos
+
+dependencies:
+  - buf
+  - go
+  - protobuf
+
+steps:
+  - name: verify generated protocol artifacts
+    command: |
+      tool_dir="$(mktemp -d)"
+      GOBIN="$tool_dir" go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.11
+      GOBIN="$tool_dir" go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
+      PATH="$tool_dir:$PATH" go generate ./garamiprotos
+      git diff --exit-code -- garamiprotos
+      go test ./garamiprotos/... ./garami/object
+
+  - name: lint and check protocol compatibility
+    command: |
+      buf lint garamiprotos
+      buf breaking garamiprotos \
+        --against 'garamiprotos/garami/v1/repository.descriptor.pb#format=binpb'
+      base_ref=master
+      if git show-ref --verify --quiet refs/remotes/origin/master; then
+        base_ref=origin/master
+      fi
+      if git cat-file -e "$base_ref:garamiprotos/buf.yaml" 2>/dev/null; then
+        buf breaking garamiprotos \
+          --against ".git#ref=$base_ref,subdir=garamiprotos"
+      fi

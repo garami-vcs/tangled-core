@@ -16,6 +16,7 @@ import (
 	"tangled.org/core/knotserver/config"
 	"tangled.org/core/knotserver/db"
 	"tangled.org/core/knotserver/keys"
+	"tangled.org/core/knotserver/repohost"
 	"tangled.org/core/knotserver/sandbox"
 	"tangled.org/core/knotserver/xrpc"
 	"tangled.org/core/log"
@@ -148,6 +149,10 @@ func (h *Knot) newXrpc() *xrpc.Xrpc {
 		Resolver:    h.resolver,
 		ServiceAuth: serviceAuth,
 		Sandbox:     h.sandbox,
+		HostDrivers: repohost.NewDrivers(
+			repohost.NewGitDriver(h.c, h.sandbox),
+			repohost.NewAshiDriver(h.c.Repo.AshiAdminSocket),
+		),
 	}
 }
 

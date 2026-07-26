@@ -43,6 +43,7 @@ import (
 	tlog "tangled.org/core/log"
 	"tangled.org/core/orm"
 	"tangled.org/core/rbac"
+	"tangled.org/core/repoident"
 	"tangled.org/core/repoverify"
 	xrpcclient "tangled.org/core/xrpc/xrpcclient"
 
@@ -501,8 +502,19 @@ func (s *State) NewRepo(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		vcs, err := repoident.ParseVCS(r.FormValue("vcs"))
+		if err != nil {
+			s.pages.Notice(w, "repo", "Unsupported version-control system.")
+			return
+		}
+		l = l.With("vcs", vcs)
+
 		// optional spindle selection; validate the user is a member if provided
 		spindle := r.FormValue("spindle")
+		if vcs == repoident.VCSJujutsu && spindle != "" {
+			s.pages.Notice(w, "repo", "Spindles are not supported for native Jujutsu repositories.")
+			return
+		}
 		if spindle != "" {
 			validSpindles, err := s.enforcer.GetSpindlesForUser(user.Did)
 			if err != nil {
@@ -566,6 +578,10 @@ func (s *State) NewRepo(w http.ResponseWriter, r *http.Request) {
 			Name:          rkey,
 			DefaultBranch: &defaultBranch,
 		}
+		if vcs == repoident.VCSJujutsu {
+			value := vcs.String()
+			input.Vcs = &value
+		}
 		createResp, err := tangled.RepoCreate(
 			r.Context(),
 			client,
@@ -597,6 +613,7 @@ func (s *State) NewRepo(w http.ResponseWriter, r *http.Request) {
 			Created:     time.Now(),
 			Labels:      s.config.Label.DefaultLabelDefs,
 			RepoDid:     repoDid,
+			VCS:         vcs,
 		}
 		record := repo.AsRecord()
 

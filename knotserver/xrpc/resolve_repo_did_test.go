@@ -1,9 +1,13 @@
 package xrpc
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"tangled.org/core/repoident"
+	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
 const (
@@ -79,5 +83,28 @@ func TestResolveRepoDID_NameFallbackIsCaseSensitive(t *testing.T) {
 	}
 	if gotDid != resolveRepoDid {
 		t.Errorf("repoDid = %q, want %q", gotDid, resolveRepoDid)
+	}
+}
+
+func TestResolveRepoDID_NativeRepoReturnsTypedUnsupportedVCS(t *testing.T) {
+	x := newTestXrpc(t)
+	repoDid := "did:plc:native"
+	if err := x.Db.StoreRepoKeyForVCS(
+		repoDid,
+		[]byte("key"),
+		resolveOwnerDid,
+		"native",
+		repoident.VCSJujutsu,
+	); err != nil {
+		t.Fatalf("StoreRepoKeyForVCS: %v", err)
+	}
+
+	_, _, err := x.resolveRepoDID(&repoDid, resolveOwnerDid, "native")
+	var problem xrpcerr.XrpcError
+	if !errors.As(err, &problem) {
+		t.Fatalf("resolveRepoDID error = %v, want typed XrpcError", err)
+	}
+	if problem.Tag != "UnsupportedVCS" {
+		t.Fatalf("error tag = %q, want UnsupportedVCS", problem.Tag)
 	}
 }

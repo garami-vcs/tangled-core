@@ -28,6 +28,7 @@ import (
 	"tangled.org/core/appview/pages/markup/sanitizer"
 	"tangled.org/core/appview/pages/repoinfo"
 	"tangled.org/core/appview/pagination"
+	garamibrowser "tangled.org/core/garami/browser"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/types"
 
@@ -968,18 +969,34 @@ type RepoIndexParams struct {
 	TagsTrunc     []*types.TagReference
 	BranchesTrunc []types.Branch
 	// ForkInfo           *types.ForkInfo
-	HTMLReadme       template.HTML
-	Raw              bool
-	EmailToDid       map[string]string
-	VerifiedCommits  commitverify.VerifiedCommits
-	Languages        []types.RepoLanguageDetails
-	NeedsKnotUpgrade bool
-	KnotUnreachable  bool
+	HTMLReadme        template.HTML
+	Raw               bool
+	EmailToDid        map[string]string
+	VerifiedCommits   commitverify.VerifiedCommits
+	Languages         []types.RepoLanguageDetails
+	NeedsKnotUpgrade  bool
+	KnotUnreachable   bool
+	NativeBookmarks   []string
+	NativeBreadCrumbs []NativeBreadCrumb
+	NativeView        *garamibrowser.View
+	NativeHistory     []garamibrowser.CommitSummary
+	NativeDisplay     *garamibrowser.DisplayResult
+	NativeUnavailable bool
+	NativeTooLarge    bool
 	types.RepoIndexResponse
+}
+
+type NativeBreadCrumb struct {
+	Name string
+	URL  string
 }
 
 func (p *Pages) RepoIndexPage(w io.Writer, params RepoIndexParams) error {
 	params.Active = "overview"
+	if params.RepoInfo.IsJujutsu() {
+		return p.executeRepo("repo/native", w, params)
+	}
+
 	if params.IsEmpty {
 		return p.executeRepo("repo/empty", w, params)
 	}

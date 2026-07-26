@@ -10151,7 +10151,7 @@ func (t *Repo) MarshalCBOR(w io.Writer) error {
 	}
 
 	cw := cbg.NewCborWriter(w)
-	fieldCount := 11
+	fieldCount := 12
 
 	if t.Description == nil {
 		fieldCount--
@@ -10181,12 +10181,48 @@ func (t *Repo) MarshalCBOR(w io.Writer) error {
 		fieldCount--
 	}
 
+	if t.Vcs == nil {
+		fieldCount--
+	}
+
 	if t.Website == nil {
 		fieldCount--
 	}
 
 	if _, err := cw.Write(cbg.CborEncodeMajorType(cbg.MajMap, uint64(fieldCount))); err != nil {
 		return err
+	}
+
+	// t.Vcs (string) (string)
+	if t.Vcs != nil {
+
+		if len("vcs") > 1000000 {
+			return xerrors.Errorf("Value in field \"vcs\" was too long")
+		}
+
+		if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("vcs"))); err != nil {
+			return err
+		}
+		if _, err := cw.WriteString(string("vcs")); err != nil {
+			return err
+		}
+
+		if t.Vcs == nil {
+			if _, err := cw.Write(cbg.CborNull); err != nil {
+				return err
+			}
+		} else {
+			if len(*t.Vcs) > 1000000 {
+				return xerrors.Errorf("Value in field t.Vcs was too long")
+			}
+
+			if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len(*t.Vcs))); err != nil {
+				return err
+			}
+			if _, err := cw.WriteString(string(*t.Vcs)); err != nil {
+				return err
+			}
+		}
 	}
 
 	// t.Knot (string) (string)
@@ -10561,7 +10597,28 @@ func (t *Repo) UnmarshalCBOR(r io.Reader) (err error) {
 		}
 
 		switch string(nameBuf[:nameLen]) {
-		// t.Knot (string) (string)
+		// t.Vcs (string) (string)
+		case "vcs":
+
+			{
+				b, err := cr.ReadByte()
+				if err != nil {
+					return err
+				}
+				if b != cbg.CborNull[0] {
+					if err := cr.UnreadByte(); err != nil {
+						return err
+					}
+
+					sval, err := cbg.ReadStringWithMax(cr, 1000000)
+					if err != nil {
+						return err
+					}
+
+					t.Vcs = (*string)(&sval)
+				}
+			}
+			// t.Knot (string) (string)
 		case "knot":
 
 			{

@@ -92,6 +92,13 @@ var GitError = func(e error) XrpcError {
 	)
 }
 
+var UnsupportedVCSError = func(vcs, operation string) XrpcError {
+	return NewXrpcError(
+		WithTag("UnsupportedVCS"),
+		WithMessage(fmt.Sprintf("%s is not supported for %s repositories", operation, vcs)),
+	)
+}
+
 var AccessControlError = func(d string) XrpcError {
 	return NewXrpcError(
 		WithTag("AccessControl"),

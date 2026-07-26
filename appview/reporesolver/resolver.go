@@ -156,6 +156,7 @@ func (rr *RepoResolver) GetRepoInfo(r *http.Request, user *oauth.MultiAccountUse
 		Topics:      repo.Topics,
 		Knot:        repo.Knot,
 		Spindle:     repo.Spindle,
+		VCS:         repo.VCS,
 		Stats:       *stats,
 
 		// fork repo upstream

@@ -70,6 +70,10 @@ func (x *Xrpc) HiddenRef(w http.ResponseWriter, r *http.Request) {
 		fail(xrpcerr.RepoNotFoundError)
 		return
 	}
+	if err := x.requireGitRepo(repoDid, "hidden Git ref update"); err != nil {
+		fail(xrpcError(err))
+		return
+	}
 	repoPath, _, _, err := x.Db.ResolveRepoDIDOnDisk(x.Config.Repo.ScanPath, repoDid)
 	if err != nil {
 		fail(xrpcerr.RepoNotFoundError)

@@ -4,12 +4,14 @@
     {{ $activeTab := "bg-white dark:bg-gray-700 drop-shadow-sm" }}
     {{ $inactiveTab := "bg-gray-100 dark:bg-gray-800" }}
     {{ range const.RepoSettingsTabs }}
+    {{ if or (not $.RepoInfo.IsJujutsu) (and (ne .Name "pipelines") (ne .Name "sites")) }}
     <a href="/{{ $.RepoInfo.FullName }}/settings?tab={{.Name}}" class="no-underline hover:no-underline hover:bg-gray-100/25 hover:dark:bg-gray-700/25">
       <div class="flex gap-3 items-center p-2 {{ if eq .Name $active }} {{ $activeTab }} {{ else }} {{ $inactiveTab }} {{ end }}">
         {{ i .Icon "size-4" }}
         {{ .Label }}
       </div>
     </a>
+    {{ end }}
     {{ end }}
   </div>
 {{ end }}

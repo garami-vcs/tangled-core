@@ -1,0 +1,272 @@
+{{ define "title" }}{{ if and .NativeView .NativeView.Path }}{{ .NativeView.Path }} at {{ .NativeView.Bookmark }} &middot; {{ end }}{{ .RepoInfo.FullName }} &middot; Tangled{{ end }}
+
+{{ define "extrameta" }}
+  {{ template "repo/fragments/meta" . }}
+  {{ template "repo/fragments/og" (dict "RepoInfo" .RepoInfo) }}
+{{ end }}
+
+{{ define "repoContent" }}
+  <main>
+    {{ if .NativeTooLarge }}
+      <section class="py-8 text-center">
+        <h2 class="font-semibold">Repository is too large to browse</h2>
+        <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
+          This view exceeded the native browser transfer or time limit. Clone it with
+          <code>jj uke</code> to inspect it locally.
+        </p>
+      </section>
+    {{ else if or .NativeUnavailable (not .NativeView) }}
+      <section class="py-8 flex flex-col items-center gap-4 text-center">
+        <h2 class="text-lg font-semibold">Native Jujutsu repository</h2>
+        <p class="text-gray-500 dark:text-gray-400">
+          Browser source browsing is temporarily unavailable. Clone, inspect, and publish this
+          repository with <code>jj uke</code>.
+        </p>
+        <pre class="max-w-full overflow-x-auto rounded bg-gray-100 dark:bg-gray-900 p-3 text-left"><code>jj uke clone https://{{ .RepoInfo.Knot }}/{{ .RepoInfo.RepoDid }}</code></pre>
+      </section>
+    {{ else }}
+      {{ template "nativeControls" . }}
+
+      {{ if eq .NativeView.Kind "conflict" }}
+        <section class="py-8 text-center">
+          <h2 class="font-semibold">Conflicted {{ .NativeView.Conflict.Level }}</h2>
+          <p class="mt-2 text-gray-500 dark:text-gray-400">
+            This published view has {{ .NativeView.Conflict.Terms }} merge terms and cannot be
+            represented as one source tree.
+          </p>
+          {{ if .NativeView.Conflict.Labels }}
+            <p class="mt-2 text-sm">Labels: {{ range .NativeView.Conflict.Labels }}<code>{{ . }}</code> {{ end }}</p>
+          {{ end }}
+        </section>
+      {{ else if eq .NativeView.Kind "absent" }}
+        <p class="py-8 text-center text-gray-500 dark:text-gray-400">
+          This published bookmark currently points to an absent target.
+        </p>
+      {{ else if and (eq .NativeView.Kind "directory") (not .NativeView.Path) }}
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+          {{ template "nativeFileTree" . }}
+          <div class="hidden md:block col-span-1">
+            {{ template "nativeCommitLog" . }}
+            {{ template "nativeBookmarkList" . }}
+          </div>
+        </div>
+      {{ else }}
+        {{ template "nativePathHeader" . }}
+        {{ template "nativeLastCommit" . }}
+
+        {{ if eq .NativeView.Kind "directory" }}
+          {{ template "nativeDirectory" . }}
+        {{ else if eq .NativeView.Kind "file" }}
+          {{ template "nativeFile" . }}
+        {{ else if eq .NativeView.Kind "symlink" }}
+          <div class="py-8 text-center">
+            <p class="text-sm text-gray-500 dark:text-gray-400">Symbolic link</p>
+            <code>{{ .NativeView.SymlinkTarget }}</code>
+          </div>
+        {{ else if eq .NativeView.Kind "submodule" }}
+          <div class="py-8 text-center">
+            <p class="font-medium">Opaque Git submodule</p>
+            <p class="text-sm text-gray-500 dark:text-gray-400">
+              Native browsing does not dereference Git submodules.
+            </p>
+            <code>{{ printf "%x" .NativeView.SubmoduleID }}</code>
+          </div>
+        {{ end }}
+      {{ end }}
+    {{ end }}
+  </main>
+{{ end }}
+
+{{ define "nativeControls" }}
+  <div class="flex flex-wrap items-center justify-between gap-3 pb-5">
+    <div class="flex gap-2 items-stretch">
+      <select
+        aria-label="Published bookmark"
+        onchange="window.location.href = '/{{ .RepoInfo.FullName }}/tree/' + encodeURIComponent(this.value)"
+        class="max-w-32 sm:max-w-64"
+      >
+        <optgroup label="Published bookmarks ({{ len .NativeBookmarks }})">
+          {{ range .NativeBookmarks }}
+            <option value="{{ . }}" {{ if eq . $.NativeView.Bookmark }}selected{{ end }}>{{ . }}</option>
+          {{ end }}
+        </optgroup>
+      </select>
+    </div>
+    <div class="flex items-center gap-3">
+      <span class="inline-flex md:hidden items-center text-sm gap-1 font-bold">
+        {{ i "git-commit-horizontal" "w-4 h-4" }} {{ len .NativeHistory }}
+      </span>
+      {{ template "repo/fragments/cloneDropdown" . }}
+    </div>
+  </div>
+{{ end }}
+
+{{ define "nativeFileTree" }}
+  <div id="file-tree" class="col-span-1 pr-2 md:border-r md:border-gray-200 dark:md:border-gray-700">
+    {{ range .NativeView.Entries }}
+      <div class="grid grid-cols-3 gap-4 items-center py-1">
+        <div class="col-span-2">
+          <a
+            href="/{{ $.RepoInfo.FullName }}/tree/{{ $.NativeView.Bookmark | urlquery }}/{{ .Path | urlquery }}"
+            class="no-underline hover:underline dark:text-white"
+          >
+            <div class="flex items-center gap-2">
+              {{ if eq .Kind "directory" }}{{ i "folder" "size-4 fill-current flex-shrink-0" }}{{ end }}
+              {{ if eq .Kind "file" }}{{ i "file" "size-4 flex-shrink-0" }}{{ end }}
+              {{ if eq .Kind "symlink" }}{{ i "file-symlink" "size-4 flex-shrink-0" }}{{ end }}
+              {{ if eq .Kind "submodule" }}{{ i "folder-input" "size-4 flex-shrink-0" }}{{ end }}
+              <span class="truncate">{{ .Name }}</span>
+            </div>
+          </a>
+        </div>
+        <div class="text-sm col-span-1 text-right text-gray-500 dark:text-gray-400">
+          {{ if .Executable }}executable{{ end }}
+        </div>
+      </div>
+    {{ else }}
+      <p class="py-1 text-gray-500 dark:text-gray-400">Empty directory</p>
+    {{ end }}
+  </div>
+{{ end }}
+
+{{ define "nativeCommitLog" }}
+  <div id="commit-log" class="md:col-span-1 px-2 pb-4">
+    <div class="flex items-center gap-2 pb-2 font-bold">
+      {{ i "logs" "w-4 h-4" }} Commits
+      <span class="bg-gray-100 dark:bg-gray-700 font-normal rounded py-1/2 px-1 text-sm">{{ len .NativeHistory }}</span>
+    </div>
+    <div class="flex flex-col gap-6">
+      {{ range .NativeHistory }}
+        <div>
+          <div class="text-base">{{ .Description }}</div>
+          <div class="text-xs mt-2 text-gray-500 dark:text-gray-400 flex items-center flex-wrap [&>:not(:empty)~:not(:empty)]:before:content-['·'] [&>:not(:empty)~:not(:empty)]:before:mx-1 [&>:not(:empty)~:not(:empty)]:before:select-none">
+            <span class="font-mono text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-900 px-2 py-1 rounded" title="{{ .ID }}">{{ printf "%.8s" .ID }}</span>
+            <span>{{ .AuthorName }}</span>
+            {{ if .AuthoredAt.IsZero }}{{ else }}<span>{{ template "repo/fragments/time" .AuthoredAt }}</span>{{ end }}
+          </div>
+        </div>
+      {{ end }}
+    </div>
+  </div>
+{{ end }}
+
+{{ define "nativeBookmarkList" }}
+  <div class="md:col-span-1 px-2 py-4 border-t border-gray-200 dark:border-gray-700">
+    <div class="flex items-center gap-2 pb-2 font-bold">
+      {{ i "git-branch" "w-4 h-4" }} Published bookmarks
+      <span class="bg-gray-100 dark:bg-gray-700 font-normal rounded py-1/2 px-1 text-sm">{{ len .NativeBookmarks }}</span>
+    </div>
+    <div class="flex flex-col gap-1">
+      {{ range .NativeBookmarks }}
+        <div class="text-base flex items-center gap-2">
+          <a
+            href="/{{ $.RepoInfo.FullName }}/tree/{{ . | urlquery }}"
+            class="inline-block truncate no-underline hover:underline dark:text-white"
+          >{{ . }}</a>
+          {{ if eq . $.NativeView.Bookmark }}
+            <span class="px-1 text-gray-500 dark:text-gray-400 select-none after:content-['·']"></span>
+            <span class="bg-gray-200 dark:bg-gray-700 rounded py-1/2 px-1 text-xs font-mono">Selected</span>
+          {{ end }}
+        </div>
+      {{ end }}
+    </div>
+  </div>
+{{ end }}
+
+{{ define "nativePathHeader" }}
+  <div class="mb-3 text-sm flex justify-between gap-2 items-center">
+    <div class="flex gap-3 items-center min-w-0">
+      <div class="bg-gray-100 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded p-2 flex items-center gap-1 overflow-x-auto whitespace-nowrap w-fit">
+        {{ $last := sub (len .NativeBreadCrumbs) 1 }}
+        {{ range $i, $crumb := .NativeBreadCrumbs }}
+          {{ if eq $i $last }}
+            <span class="text-black dark:text-white">{{ $crumb.Name }}</span>
+          {{ else }}
+            <a href="{{ $crumb.URL }}" class="text-gray-500 dark:text-gray-400 no-underline hover:underline">{{ $crumb.Name }}</a>
+            <span class="text-gray-500 dark:text-gray-400">/</span>
+          {{ end }}
+        {{ end }}
+      </div>
+      {{ if eq .NativeView.Kind "directory" }}
+        <span class="text-gray-500 dark:text-gray-400">
+          {{ len .NativeView.Entries }} {{ if eq (len .NativeView.Entries) 1 }}item{{ else }}items{{ end }}
+        </span>
+      {{ else if eq .NativeView.Kind "file" }}
+        <span class="text-gray-500 dark:text-gray-400">
+          {{ .NativeView.File.Size }} bytes{{ if .NativeView.File.Executable }} &middot; executable{{ end }}
+        </span>
+      {{ end }}
+    </div>
+    <div class="hidden md:flex items-center gap-2 whitespace-nowrap">
+      <div class="bg-gray-100 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded p-2">
+        <span class="text-gray-500 dark:text-gray-400">at</span>
+        <a href="/{{ .RepoInfo.FullName }}/tree/{{ .NativeView.Bookmark | urlquery }}" class="no-underline hover:underline">{{ .NativeView.Bookmark }}</a>
+      </div>
+      {{ if or (eq .NativeView.Kind "file") (eq .NativeView.Kind "symlink") }}
+        <div class="btn-group">
+          <a href="/{{ .RepoInfo.FullName }}/raw/{{ .NativeView.Bookmark | urlquery }}/{{ .NativeView.Path | urlquery }}" class="btn-group-item px-3 no-underline hover:no-underline">View raw</a>
+          <a href="/{{ .RepoInfo.FullName }}/raw/{{ .NativeView.Bookmark | urlquery }}/{{ .NativeView.Path | urlquery }}?download=1" class="btn-group-item px-3 no-underline hover:no-underline" title="Download">
+            {{ i "download" "size-4" }}
+          </a>
+        </div>
+      {{ end }}
+    </div>
+  </div>
+{{ end }}
+
+{{ define "nativeLastCommit" }}
+  <div class="pb-2 mb-3 border-b border-gray-200 dark:border-gray-700 hidden md:flex items-center justify-between flex-wrap text-sm gap-2">
+    <div class="flex flex-wrap items-center gap-1">
+      <span>{{ .NativeView.Head.AuthorName }}</span>
+      <span class="px-1 select-none before:content-['\00B7'] text-gray-400 dark:text-gray-500"></span>
+      <span>{{ .NativeView.Head.Description }}</span>
+      {{ if .NativeView.Head.AuthoredAt.IsZero }}{{ else }}
+        <span class="px-1 select-none before:content-['\00B7'] text-gray-400 dark:text-gray-500"></span>
+        <span class="text-gray-400 dark:text-gray-500">{{ template "repo/fragments/shortTimeAgo" .NativeView.Head.AuthoredAt }}</span>
+      {{ end }}
+    </div>
+    <span class="text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-900 px-2 py-1 rounded font-mono text-xs" title="{{ .NativeView.Head.ID }}">{{ printf "%.8s" .NativeView.Head.ID }}</span>
+  </div>
+{{ end }}
+
+{{ define "nativeDirectory" }}
+  {{ range .NativeView.Entries }}
+    <div class="grid grid-cols-12 gap-4 items-center py-1">
+      <div class="col-span-8 md:col-span-4">
+        <a
+          href="/{{ $.RepoInfo.FullName }}/tree/{{ $.NativeView.Bookmark | urlquery }}/{{ .Path | urlquery }}"
+          class="no-underline hover:underline dark:text-white"
+        >
+          <div class="flex items-center gap-2">
+            {{ if eq .Kind "directory" }}{{ i "folder" "size-4 fill-current flex-shrink-0" }}{{ end }}
+            {{ if eq .Kind "file" }}{{ i "file" "size-4 flex-shrink-0" }}{{ end }}
+            {{ if eq .Kind "symlink" }}{{ i "file-symlink" "size-4 flex-shrink-0" }}{{ end }}
+            {{ if eq .Kind "submodule" }}{{ i "folder-input" "size-4 flex-shrink-0" }}{{ end }}
+            <span class="truncate">{{ .Name }}</span>
+          </div>
+        </a>
+      </div>
+      <div class="col-span-4 md:col-span-8 text-sm text-right text-gray-500 dark:text-gray-400">
+        {{ if .Executable }}executable{{ end }}
+      </div>
+    </div>
+  {{ else }}
+    <p class="py-8 text-center text-gray-500 dark:text-gray-400">Empty directory</p>
+  {{ end }}
+{{ end }}
+
+{{ define "nativeFile" }}
+  {{ if .NativeDisplay.TooLarge }}
+    <p class="py-8 text-center text-gray-500 dark:text-gray-400">
+      This file is too large to display. Use the download link instead.
+    </p>
+  {{ else if .NativeDisplay.Binary }}
+    <p class="py-8 text-center text-gray-500 dark:text-gray-400">
+      Binary content is not displayed. Use the download link instead.
+    </p>
+  {{ else }}
+    <div class="overflow-auto relative">
+      <div id="blob-contents" class="whitespace-pre peer-target:bg-yellow-200 dark:peer-target:bg-yellow-900">{{ code (printf "%s" .NativeDisplay.Bytes) .NativeView.Path | escapeHtml }}</div>
+    </div>
+  {{ end }}
+{{ end }}

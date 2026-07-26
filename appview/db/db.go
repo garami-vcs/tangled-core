@@ -2501,6 +2501,15 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 		return err
 	})
 
+	orm.RunMigration(conn, logger, "add-vcs-to-repos", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			alter table repos
+			add column vcs text not null default 'git'
+			check (vcs in ('git', 'jj'));
+		`)
+		return err
+	})
+
 	return &DB{
 		db,
 		logger,

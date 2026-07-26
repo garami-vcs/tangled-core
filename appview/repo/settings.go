@@ -16,6 +16,7 @@ import (
 
 	"tangled.org/core/appview/db"
 	"tangled.org/core/appview/knotcompat"
+	"tangled.org/core/appview/middleware"
 	"tangled.org/core/appview/models"
 	"tangled.org/core/appview/oauth"
 	"tangled.org/core/appview/pages"
@@ -165,6 +166,15 @@ func (rp *Repo) Settings(w http.ResponseWriter, r *http.Request) {
 	if tabVal == "" {
 		tabVal = "general"
 	}
+	repository, err := rp.repoResolver.Resolve(r)
+	if err != nil {
+		http.Error(w, "repository context is unavailable", http.StatusInternalServerError)
+		return
+	}
+	if repository.IsJujutsu() && (tabVal == "pipelines" || tabVal == "sites") {
+		middleware.RejectUnsupportedVCS(w, repository.VCS, tabVal+" settings")
+		return
+	}
 
 	switch tabVal {
 	case "general":
@@ -181,6 +191,9 @@ func (rp *Repo) Settings(w http.ResponseWriter, r *http.Request) {
 
 	case "sites":
 		rp.sitesSettings(w, r)
+
+	default:
+		http.NotFound(w, r)
 	}
 }
 
@@ -381,18 +394,24 @@ func (rp *Repo) generalSettings(w http.ResponseWriter, r *http.Request) {
 	l := rp.logger.With("handler", "generalSettings")
 
 	f, err := rp.repoResolver.Resolve(r)
-	user := rp.oauth.GetMultiAccountUser(r)
-
-	xrpcc := rp.knotMirrorXRPCClient()
-
-	xrpcBytes, err := tangled.GitTempListBranches(r.Context(), xrpcc, "", 0, f.RepoDid)
-	var result types.RepoBranchesResponse
-	if xrpcerr := xrpcclient.HandleXrpcErr(err); xrpcerr != nil {
-		l.Error("failed to call XRPC git.listBranches", "xrpcerr", xrpcerr, "err", err)
-	} else if err := json.Unmarshal(xrpcBytes, &result); err != nil {
-		l.Error("failed to decode XRPC response", "err", err)
+	if err != nil {
+		l.Error("failed to get repo and knot", "err", err)
 		rp.pages.Error503(w)
 		return
+	}
+	user := rp.oauth.GetMultiAccountUser(r)
+
+	var result types.RepoBranchesResponse
+	if !f.IsJujutsu() {
+		xrpcc := rp.knotMirrorXRPCClient()
+		xrpcBytes, err := tangled.GitTempListBranches(r.Context(), xrpcc, "", 0, f.RepoDid)
+		if xrpcerr := xrpcclient.HandleXrpcErr(err); xrpcerr != nil {
+			l.Error("failed to call XRPC git.listBranches", "xrpcerr", xrpcerr, "err", err)
+		} else if err := json.Unmarshal(xrpcBytes, &result); err != nil {
+			l.Error("failed to decode XRPC response", "err", err)
+			rp.pages.Error503(w)
+			return
+		}
 	}
 
 	defaultLabels, err := db.GetLabelDefinitions(rp.db, orm.FilterIn("at_uri", rp.config.Label.DefaultLabelDefs))

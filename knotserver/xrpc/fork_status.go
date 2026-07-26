@@ -55,6 +55,10 @@ func (x *Xrpc) ForkStatus(w http.ResponseWriter, r *http.Request) {
 		fail(xrpcerr.RepoNotFoundError)
 		return
 	}
+	if err := x.requireGitRepo(repoDid, "fork status"); err != nil {
+		fail(xrpcError(err))
+		return
+	}
 	repoPath, _, _, err := x.Db.ResolveRepoDIDOnDisk(x.Config.Repo.ScanPath, repoDid)
 	if err != nil {
 		fail(xrpcerr.RepoNotFoundError)

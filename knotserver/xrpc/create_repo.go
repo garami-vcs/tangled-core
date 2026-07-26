@@ -7,20 +7,19 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	indigoxrpc "github.com/bluesky-social/indigo/xrpc"
 	securejoin "github.com/cyphar/filepath-securejoin"
-	gogit "github.com/go-git/go-git/v5"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/hook"
-	"tangled.org/core/knotserver/git"
 	"tangled.org/core/knotserver/repodid"
+	"tangled.org/core/knotserver/repohost"
 	"tangled.org/core/knotserver/sandbox"
 	"tangled.org/core/rbac"
+	"tangled.org/core/repoident"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
@@ -63,6 +62,33 @@ func (h *Xrpc) CreateRepo(w http.ResponseWriter, r *http.Request) {
 	defaultBranch := h.Config.Repo.MainBranch
 	if data.DefaultBranch != nil && *data.DefaultBranch != "" {
 		defaultBranch = *data.DefaultBranch
+	}
+	rawVCS := ""
+	if data.Vcs != nil {
+		rawVCS = *data.Vcs
+	}
+	vcs, err := repoident.ParseVCS(rawVCS)
+	if err != nil {
+		fail(xrpcerr.GenericError(err))
+		return
+	}
+	if h.HostDrivers == nil {
+		writeError(w, xrpcerr.GenericError(fmt.Errorf("repository host drivers are not configured")), http.StatusInternalServerError)
+		return
+	}
+	hostDriver, err := h.HostDrivers.For(vcs)
+	if err != nil {
+		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
+		return
+	}
+
+	source := ""
+	if data.Source != nil {
+		source = *data.Source
+	}
+	if vcs == repoident.VCSJujutsu && source != "" {
+		writeError(w, xrpcerr.UnsupportedVCSError(vcs.String(), "source import"), http.StatusUnprocessableEntity)
+		return
 	}
 
 	if err := ValidateRepoName(repoName); err != nil {
@@ -107,8 +133,16 @@ func (h *Xrpc) CreateRepo(w http.ResponseWriter, r *http.Request) {
 	default:
 		removeOrphan := func(orphanDid string) error {
 			orphanPath, _ := securejoin.SecureJoin(h.Config.Repo.ScanPath, orphanDid)
-			if rmErr := os.RemoveAll(orphanPath); rmErr != nil {
-				l.Warn("failed to remove orphan repo directory", "path", orphanPath, "error", rmErr.Error())
+			orphanVCS, vcsErr := h.Db.GetRepoVCS(orphanDid)
+			if vcsErr != nil {
+				return vcsErr
+			}
+			orphanDriver, driverErr := h.HostDrivers.For(orphanVCS)
+			if driverErr != nil {
+				return driverErr
+			}
+			if rmErr := orphanDriver.Delete(r.Context(), orphanDid, orphanPath); rmErr != nil {
+				l.Warn("failed to remove orphan repository", "repoDid", orphanDid, "error", rmErr.Error())
 			}
 			if rbacErr := h.Enforcer.RemoveRepo(actorDid.String(), rbac.ThisServer, orphanDid); rbacErr != nil {
 				l.Warn("failed to remove orphan rbac entry", "repoDid", orphanDid, "error", rbacErr.Error())
@@ -124,7 +158,52 @@ func (h *Xrpc) CreateRepo(w http.ResponseWriter, r *http.Request) {
 		}
 		if dbErr == nil && existingDid != "" {
 			didRepoPath, _ := securejoin.SecureJoin(h.Config.Repo.ScanPath, existingDid)
-			if _, statErr := os.Stat(didRepoPath); statErr == nil {
+			existingVCS, vcsErr := h.Db.GetRepoVCS(existingDid)
+			if vcsErr != nil {
+				writeError(w, xrpcerr.GenericError(vcsErr), http.StatusInternalServerError)
+				return
+			}
+			if existingVCS != vcs {
+				writeError(w, xrpcerr.GenericError(fmt.Errorf("repository already exists as %s", existingVCS)), http.StatusConflict)
+				return
+			}
+			existingDriver, driverErr := h.HostDrivers.For(existingVCS)
+			if driverErr != nil {
+				writeError(w, xrpcerr.GenericError(driverErr), http.StatusInternalServerError)
+				return
+			}
+			quarantined, quarantineErr := h.Db.RepoIsQuarantined(existingDid)
+			if quarantineErr != nil {
+				writeError(w, xrpcerr.GenericError(quarantineErr), http.StatusInternalServerError)
+				return
+			}
+			if quarantined {
+				if restoreErr := existingDriver.Restore(r.Context(), existingDid, didRepoPath); restoreErr != nil {
+					writeError(w, xrpcerr.GenericError(restoreErr), http.StatusInternalServerError)
+					return
+				}
+				if rbacErr := h.Enforcer.AddRepo(actorDid.String(), rbac.ThisServer, existingDid); rbacErr != nil {
+					if deleteErr := existingDriver.Delete(r.Context(), existingDid, didRepoPath); deleteErr != nil {
+						l.Error("failed to compensate RBAC restore failure", "error", deleteErr.Error())
+					}
+					writeError(w, xrpcerr.GenericError(rbacErr), http.StatusInternalServerError)
+					return
+				}
+				if clearErr := h.Db.ClearRepoQuarantine(existingDid); clearErr != nil {
+					if rbacErr := h.Enforcer.RemoveRepo(actorDid.String(), rbac.ThisServer, existingDid); rbacErr != nil {
+						l.Error("failed to compensate restored repo permissions", "error", rbacErr.Error())
+					}
+					if deleteErr := existingDriver.Delete(r.Context(), existingDid, didRepoPath); deleteErr != nil {
+						l.Error("failed to compensate quarantine marker failure", "error", deleteErr.Error())
+					}
+					writeError(w, xrpcerr.GenericError(clearErr), http.StatusInternalServerError)
+					return
+				}
+				output := tangled.RepoCreate_Output{RepoDid: &existingDid}
+				h.writeJson(w, &output)
+				return
+			}
+			if inspectErr := existingDriver.Inspect(r.Context(), existingDid, didRepoPath); inspectErr == nil {
 				l.Info("repo already exists from previous attempt", "repoDid", existingDid)
 				output := tangled.RepoCreate_Output{RepoDid: &existingDid}
 				h.writeJson(w, &output)
@@ -145,7 +224,17 @@ func (h *Xrpc) CreateRepo(w http.ResponseWriter, r *http.Request) {
 			}
 			if lookupErr == nil && orphanDid != "" {
 				orphanPath, _ := securejoin.SecureJoin(h.Config.Repo.ScanPath, orphanDid)
-				if _, statErr := os.Stat(orphanPath); statErr == nil {
+				orphanVCS, vcsErr := h.Db.GetRepoVCS(orphanDid)
+				if vcsErr != nil {
+					writeError(w, xrpcerr.GenericError(vcsErr), http.StatusInternalServerError)
+					return
+				}
+				orphanDriver, driverErr := h.HostDrivers.For(orphanVCS)
+				if driverErr != nil {
+					writeError(w, xrpcerr.GenericError(driverErr), http.StatusInternalServerError)
+					return
+				}
+				if inspectErr := orphanDriver.Inspect(r.Context(), orphanDid, orphanPath); inspectErr == nil {
 					l.Error("orphan repo_keys row but directory present, refusing to overwrite", "repoDid", orphanDid)
 					writeError(w, xrpcerr.GenericError(fmt.Errorf("repository %q is in an inconsistent state, contact a knot admin", repoName)), http.StatusConflict)
 					return
@@ -168,7 +257,7 @@ func (h *Xrpc) CreateRepo(w http.ResponseWriter, r *http.Request) {
 		}
 		repoDid = prepared.RepoDid
 
-		if err := h.Db.StoreRepoKey(repoDid, prepared.SigningKeyRaw, actorDid.String(), repoName); err != nil {
+		if err := h.Db.StoreRepoKeyForVCS(repoDid, prepared.SigningKeyRaw, actorDid.String(), repoName, vcs); err != nil {
 			if strings.Contains(err.Error(), "UNIQUE constraint failed") {
 				writeError(w, xrpcerr.GenericError(fmt.Errorf("repository %s already being created", repoName)), http.StatusConflict)
 				return
@@ -186,8 +275,8 @@ func (h *Xrpc) CreateRepo(w http.ResponseWriter, r *http.Request) {
 	repoAddedToRBAC := false
 
 	cleanup := func() {
-		if rmErr := os.RemoveAll(repoPath); rmErr != nil {
-			l.Error("failed to clean up repo directory", "path", repoPath, "error", rmErr.Error())
+		if rmErr := hostDriver.Delete(r.Context(), repoDid, repoPath); rmErr != nil {
+			l.Error("failed to clean up hosted repository", "repoDid", repoDid, "error", rmErr.Error())
 		}
 	}
 
@@ -203,30 +292,21 @@ func (h *Xrpc) CreateRepo(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if data.Source != nil && *data.Source != "" {
-		err = git.ForkWithSandbox(repoPath, *data.Source, h.Config, h.Sandbox)
-		if err != nil {
-			l.Error("forking repo", "error", err.Error())
-			cleanupAll()
-			writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
-			return
-		}
-	} else {
-		err = git.InitBare(repoPath, defaultBranch)
-		if err != nil {
-			l.Error("initializing bare repo", "error", err.Error())
-			cleanupAll()
-			if errors.Is(err, gogit.ErrRepositoryAlreadyExists) {
-				fail(xrpcerr.RepoExistsError("repository already exists"))
-				return
-			}
-			writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
-			return
-		}
+	err = hostDriver.Create(r.Context(), repohost.CreateRequest{
+		RepoDid:         repoDid,
+		Path:            repoPath,
+		DefaultBookmark: defaultBranch,
+		Source:          source,
+	})
+	if err != nil {
+		l.Error("creating hosted repository", "vcs", vcs, "error", err.Error())
+		cleanupAll()
+		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
+		return
 	}
 
 	if data.RepoDid != nil && strings.HasPrefix(*data.RepoDid, "did:web:") {
-		if err := h.Db.StoreRepoDidWeb(repoDid, actorDid.String(), repoName); err != nil {
+		if err := h.Db.StoreRepoDidWebForVCS(repoDid, actorDid.String(), repoName, vcs); err != nil {
 			cleanupAll()
 			if strings.Contains(err.Error(), "UNIQUE constraint failed") {
 				writeError(w, xrpcerr.GenericError(fmt.Errorf("did:web %s is already in use", repoDid)), http.StatusConflict)
@@ -248,20 +328,22 @@ func (h *Xrpc) CreateRepo(w http.ResponseWriter, r *http.Request) {
 	}
 	repoAddedToRBAC = true
 
-	if err := hook.SetupRepo(
-		hook.Config(
-			hook.WithScanPath(h.Config.Repo.ScanPath),
-			hook.WithInternalApi(h.Config.Server.InternalListenAddr),
-		),
-		repoPath,
-	); err != nil {
-		l.Error("setting up repo hooks", "error", err.Error())
-		cleanupAll()
-		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
-		return
+	if vcs == repoident.VCSGit {
+		if err := hook.SetupRepo(
+			hook.Config(
+				hook.WithScanPath(h.Config.Repo.ScanPath),
+				hook.WithInternalApi(h.Config.Server.InternalListenAddr),
+			),
+			repoPath,
+		); err != nil {
+			l.Error("setting up repo hooks", "error", err.Error())
+			cleanupAll()
+			writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
+			return
+		}
 	}
 
-	if h.Config.Server.SecureMode {
+	if vcs == repoident.VCSGit && h.Config.Server.SecureMode {
 		ownerUID, err := h.Db.GetOrAssignOwnerUID(actorDid.String())
 		if err != nil {
 			l.Error("failed to get/assign owner uid", "error", err.Error())

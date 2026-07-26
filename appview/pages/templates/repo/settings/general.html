@@ -7,7 +7,9 @@
     </div>
     <div class="col-span-1 md:col-span-3 flex flex-col gap-6 p-2">
       {{ template "baseSettings" . }}
-      {{ template "branchSettings" . }}
+      {{ if not .RepoInfo.IsJujutsu }}
+        {{ template "branchSettings" . }}
+      {{ end }}
       {{ template "defaultLabelSettings" . }}
       {{ template "customLabelSettings" . }}
       {{ template "renameRepo" . }}
@@ -280,4 +282,3 @@
   </div>
   {{ end }}
 {{ end }}
-

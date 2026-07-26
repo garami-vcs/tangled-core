@@ -69,6 +69,7 @@
       <div class="text-sm text-gray-500 dark:text-gray-400 mb-4">Repository settings and hosting.</div>
 
       <div class="space-y-2">
+        {{ template "vcs" . }}
         {{ template "defaultBranch" . }}
         {{ template "knot" . }}
       </div>
@@ -145,6 +146,40 @@
   </div>
 {{ end }}
 
+{{ define "vcs" }}
+  <div>
+    <label class="block text-sm font-bold dark:text-white mb-1">
+      Version control
+    </label>
+    <div class="w-full space-y-2">
+      <div class="flex items-center">
+        <input
+          type="radio"
+          name="vcs"
+          value="git"
+          class="mr-2"
+          id="vcs-git"
+          checked
+        />
+        <label for="vcs-git" class="dark:text-white">Git</label>
+      </div>
+      <div class="flex items-center">
+        <input
+          type="radio"
+          name="vcs"
+          value="jj"
+          class="mr-2"
+          id="vcs-jj"
+        />
+        <label for="vcs-jj" class="dark:text-white">Jujutsu (native)</label>
+      </div>
+    </div>
+    <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">
+      Native Jujutsu repositories use <code>jj uke</code> and do not contain a Git repository.
+    </p>
+  </div>
+{{ end }}
+
 {{ define "defaultBranch" }}
   <!-- Default Branch -->
   <div>
@@ -190,7 +225,7 @@
       {{ end }}
     </div>
     <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">
-      A knot hosts repository data and handles Git operations.
+      A knot hosts repository data and handles version-control operations.
       You can also <a href="/settings/knots" class="underline">register your own knot</a>.
     </p>
   </div>

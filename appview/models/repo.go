@@ -9,6 +9,7 @@ import (
 	securejoin "github.com/cyphar/filepath-securejoin"
 	enry "github.com/go-enry/go-enry/v2"
 	"tangled.org/core/api/tangled"
+	"tangled.org/core/repoident"
 )
 
 type Repo struct {
@@ -24,6 +25,7 @@ type Repo struct {
 	Spindle     string
 	Labels      []string
 	RepoDid     string
+	VCS         repoident.VCS
 
 	// optionally, populate this when querying for reverse mappings
 	RepoStats *RepoStats
@@ -62,7 +64,20 @@ func (r *Repo) AsRecord() tangled.Repo {
 		Spindle:     spindle,
 		Labels:      r.Labels,
 		RepoDid:     r.RepoDidPtr(),
+		Vcs:         r.VCSPtr(),
 	}
+}
+
+func (r Repo) VCSPtr() *string {
+	if r.VCS != repoident.VCSJujutsu {
+		return nil
+	}
+	vcs := r.VCS.String()
+	return &vcs
+}
+
+func (r Repo) IsJujutsu() bool {
+	return r.VCS == repoident.VCSJujutsu
 }
 
 func (r *Repo) cosmeticName() *string {

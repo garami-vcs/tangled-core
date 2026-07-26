@@ -64,6 +64,14 @@
             "format": "did",
             "description": "DID of the repo itself, if assigned"
           },
+          "vcs": {
+            "type": "string",
+            "enum": [
+              "git",
+              "jj"
+            ],
+            "description": "Repository storage kind. Absence means git for compatibility."
+          },
           "createdAt": {
             "type": "string",
             "format": "datetime"

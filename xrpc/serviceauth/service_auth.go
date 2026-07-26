@@ -2,11 +2,15 @@ package serviceauth
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"path"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/bluesky-social/indigo/atproto/auth"
 	"github.com/bluesky-social/indigo/atproto/identity"
@@ -27,6 +31,8 @@ type ServiceAuth struct {
 	logger      *slog.Logger
 	dir         identity.Directory
 	audienceDid string
+	replayMu    sync.Mutex
+	replays     map[[sha256.Size]byte]time.Time
 }
 
 func NewServiceAuth(logger *slog.Logger, dir identity.Directory, audienceDid string) *ServiceAuth {
@@ -34,14 +40,12 @@ func NewServiceAuth(logger *slog.Logger, dir identity.Directory, audienceDid str
 		logger:      log.SubLogger(logger, "serviceauth"),
 		dir:         dir,
 		audienceDid: audienceDid,
+		replays:     make(map[[sha256.Size]byte]time.Time),
 	}
 }
 
 func (sa *ServiceAuth) VerifyServiceAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		token := r.Header.Get("Authorization")
-		token = strings.TrimPrefix(token, "Bearer ")
-
 		lxm, err := syntax.ParseNSID(path.Base(r.URL.Path))
 		if err != nil {
 			sa.logger.Error("could not derive lexicon method from request path", "path", r.URL.Path, "err", err)
@@ -49,15 +53,42 @@ func (sa *ServiceAuth) VerifyServiceAuth(next http.Handler) http.Handler {
 			return
 		}
 
-		s := auth.ServiceAuthValidator{
+		sa.verify(lxm, false, next).ServeHTTP(w, r)
+	})
+}
+
+// VerifyMethodOnce validates service authentication for one fixed lexicon method
+// and rejects reuse of the same bearer token.
+func (sa *ServiceAuth) VerifyMethodOnce(lxm syntax.NSID) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return sa.verify(lxm, true, next)
+	}
+}
+
+func (sa *ServiceAuth) verify(lxm syntax.NSID, rejectReplay bool, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token, err := bearerToken(r.Header.Get("Authorization"))
+		if err != nil {
+			writeError(w, xrpcerr.AuthError(err), http.StatusForbidden)
+			return
+		}
+
+		validator := auth.ServiceAuthValidator{
 			Audience: sa.audienceDid,
 			Dir:      sa.dir,
 		}
-
-		did, err := s.Validate(r.Context(), token, &lxm)
+		did, err := validator.Validate(r.Context(), token, &lxm)
 		if err != nil {
 			sa.logger.Error("signature verification failed", "err", err)
 			writeError(w, xrpcerr.AuthError(err), http.StatusForbidden)
+			return
+		}
+		if rejectReplay && !sa.markFresh(token, time.Now()) {
+			writeError(
+				w,
+				xrpcerr.AuthError(fmt.Errorf("service-auth token has already been used")),
+				http.StatusForbidden,
+			)
 			return
 		}
 
@@ -69,6 +100,33 @@ func (sa *ServiceAuth) VerifyServiceAuth(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+func bearerToken(header string) (string, error) {
+	token, found := strings.CutPrefix(header, "Bearer ")
+	if !found || token == "" {
+		return "", fmt.Errorf("missing bearer token")
+	}
+	return token, nil
+}
+
+func (sa *ServiceAuth) markFresh(token string, now time.Time) bool {
+	const replayRetention = 5 * time.Minute
+
+	digest := sha256.Sum256([]byte(token))
+	sa.replayMu.Lock()
+	defer sa.replayMu.Unlock()
+
+	for candidate, seenAt := range sa.replays {
+		if now.Sub(seenAt) > replayRetention {
+			delete(sa.replays, candidate)
+		}
+	}
+	if _, exists := sa.replays[digest]; exists {
+		return false
+	}
+	sa.replays[digest] = now
+	return true
 }
 
 // this is slightly different from http_util::write_error to follow the spec:

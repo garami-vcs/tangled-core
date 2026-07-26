@@ -34,6 +34,10 @@ func (rp *Repo) Tree(w http.ResponseWriter, r *http.Request) {
 	treePath := chi.URLParam(r, "*")
 	treePath, _ = url.PathUnescape(treePath)
 	treePath = strings.TrimSuffix(treePath, "/")
+	if f.IsJujutsu() {
+		rp.nativeIndex(w, r, f, ref, treePath)
+		return
+	}
 
 	xrpcc := rp.knotMirrorXRPCClient()
 	xrpcResp, err := tangled.GitTempGetTree(r.Context(), xrpcc, treePath, ref, f.RepoDid)

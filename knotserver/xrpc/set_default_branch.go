@@ -8,10 +8,11 @@ import (
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/bluesky-social/indigo/xrpc"
+	securejoin "github.com/cyphar/filepath-securejoin"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/eventstream"
-	"tangled.org/core/knotserver/git"
 	"tangled.org/core/rbac"
+	"tangled.org/core/repoident"
 	"tangled.org/core/tid"
 
 	xrpcerr "tangled.org/core/xrpc/errors"
@@ -66,7 +67,7 @@ func (x *Xrpc) SetDefaultBranch(w http.ResponseWriter, r *http.Request) {
 		fail(xrpcerr.RepoNotFoundError)
 		return
 	}
-	repoPath, _, _, err := x.Db.ResolveRepoDIDOnDisk(x.Config.Repo.ScanPath, repoDid)
+	repoPath, err := securejoin.SecureJoin(x.Config.Repo.ScanPath, repoDid)
 	if err != nil {
 		fail(xrpcerr.RepoNotFoundError)
 		return
@@ -78,16 +79,27 @@ func (x *Xrpc) SetDefaultBranch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	gr, err := git.PlainOpen(repoPath)
+	vcs, err := x.Db.GetRepoVCS(repoDid)
 	if err != nil {
 		fail(xrpcerr.GenericError(err))
 		return
 	}
-
-	err = gr.SetDefaultBranch(data.DefaultBranch)
+	if x.HostDrivers == nil {
+		writeError(w, xrpcerr.GenericError(fmt.Errorf("repository host drivers are not configured")), http.StatusInternalServerError)
+		return
+	}
+	driver, err := x.HostDrivers.For(vcs)
 	if err != nil {
+		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
+		return
+	}
+	if err := driver.SetDefaultBookmark(r.Context(), repoDid, repoPath, data.DefaultBranch); err != nil {
 		l.Error("setting default branch", "error", err.Error())
-		writeError(w, xrpcerr.GitError(err), http.StatusInternalServerError)
+		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
+		return
+	}
+	if vcs == repoident.VCSJujutsu {
+		w.WriteHeader(http.StatusOK)
 		return
 	}
 

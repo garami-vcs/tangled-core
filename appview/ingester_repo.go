@@ -49,6 +49,11 @@ func (i *Ingester) ingestRepoCreate(ctx context.Context, e *jmodels.Event, l *sl
 		return nil
 	}
 	repoDid := *record.RepoDid
+	vcs, err := repoident.ParseVCS(derefString(record.Vcs))
+	if err != nil {
+		l.Warn("rejecting repo create with unsupported VCS", "vcs", derefString(record.Vcs))
+		return nil
+	}
 
 	proceed, err := i.verifyOwnership(ctx, l, repoDid, e.Did, record.Knot)
 	if err != nil {
@@ -79,6 +84,14 @@ func (i *Ingester) ingestRepoCreate(ctx context.Context, e *jmodels.Event, l *sl
 	}
 
 	if prev != nil {
+		if prev.VCS != vcs {
+			l.Warn(
+				"rejecting repo rename with changed VCS",
+				"currentVCS", prev.VCS,
+				"recordVCS", vcs,
+			)
+			return nil
+		}
 		l.Info("repoDid exists under different rkey, renaming",
 			"oldRkey", prev.Rkey, "newRkey", e.Commit.RKey)
 
@@ -152,6 +165,7 @@ func (i *Ingester) ingestRepoCreate(ctx context.Context, e *jmodels.Event, l *sl
 		Spindle:     derefString(record.Spindle),
 		Labels:      append([]string(nil), record.Labels...),
 		RepoDid:     repoDid,
+		VCS:         vcs,
 	}
 
 	tx, err := i.Db.Begin()
@@ -226,6 +240,19 @@ func (i *Ingester) ingestRepoUpdate(ctx context.Context, e *jmodels.Event, l *sl
 		l.Warn("rejecting repo update: repoDid is immutable",
 			"currentRepoDid", current.RepoDid,
 			"recordRepoDid", *record.RepoDid,
+		)
+		return nil
+	}
+	recordVCS, err := repoident.ParseVCS(derefString(record.Vcs))
+	if err != nil {
+		l.Warn("rejecting repo update with unsupported VCS", "vcs", derefString(record.Vcs))
+		return nil
+	}
+	if current.VCS != recordVCS {
+		l.Warn(
+			"rejecting repo update: VCS is immutable",
+			"currentVCS", current.VCS,
+			"recordVCS", recordVCS,
 		)
 		return nil
 	}

@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "Fetch the knot's authoritative metadata for a git repo DID.",
+      "description": "Fetch the knot's authoritative metadata for a repository DID.",
       "parameters": {
         "type": "params",
         "required": ["repoDid"],
@@ -35,6 +35,14 @@
               "type": "string",
               "format": "record-key",
               "description": "Current rkey of the sh.tangled.repo record tracked by this knot"
+            },
+            "vcs": {
+              "type": "string",
+              "enum": [
+                "git",
+                "jj"
+              ],
+              "description": "Repository storage kind. Legacy repositories are git."
             }
           }
         }

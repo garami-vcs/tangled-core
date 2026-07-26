@@ -44,6 +44,7 @@ func (rp *Repo) Index(w http.ResponseWriter, r *http.Request) {
 	}
 
 	user := rp.oauth.GetMultiAccountUser(r)
+	repoInfo := rp.repoResolver.GetRepoInfo(r, user)
 
 	if user != nil {
 		userDid := user.Did
@@ -55,6 +56,11 @@ func (rp *Repo) Index(w http.ResponseWriter, r *http.Request) {
 		}()
 	}
 
+	if repoInfo.IsJujutsu() {
+		rp.nativeIndex(w, r, f, ref, "")
+		return
+	}
+
 	// Build index response from multiple XRPC calls
 	result, err := rp.buildIndexResponse(r.Context(), f, ref)
 	if err != nil {
@@ -62,7 +68,7 @@ func (rp *Repo) Index(w http.ResponseWriter, r *http.Request) {
 		rp.pages.RepoIndexPage(w, pages.RepoIndexParams{
 			BaseParams:      pages.BaseParamsFromContext(r.Context()),
 			KnotUnreachable: true,
-			RepoInfo:        rp.repoResolver.GetRepoInfo(r, user),
+			RepoInfo:        repoInfo,
 		})
 		return
 	}
@@ -189,7 +195,7 @@ func (rp *Repo) Index(w http.ResponseWriter, r *http.Request) {
 
 	rp.pages.RepoIndexPage(w, pages.RepoIndexParams{
 		BaseParams:        pages.BaseParamsFromContext(r.Context()),
-		RepoInfo:          rp.repoResolver.GetRepoInfo(r, user),
+		RepoInfo:          repoInfo,
 		TagMap:            tagMap,
 		RepoIndexResponse: *result,
 		CommitsTrunc:      commitsTrunc,

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
 	"github.com/bluesky-social/indigo/atproto/syntax"
@@ -14,6 +13,7 @@ import (
 	securejoin "github.com/cyphar/filepath-securejoin"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/rbac"
+	"tangled.org/core/repoident"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
@@ -46,7 +46,7 @@ func (x *Xrpc) DeleteRepo(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ident, err := x.Resolver.ResolveIdent(r.Context(), actorDid.String())
-	if err != nil || ident.Handle.IsInvalidHandle() {
+	if err != nil {
 		fail(xrpcerr.GenericError(err))
 		return
 	}
@@ -93,10 +93,47 @@ func (x *Xrpc) DeleteRepo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if rmErr := os.RemoveAll(repoPath); rmErr != nil {
-		l.Error("deleting repo", "error", rmErr.Error())
-		writeError(w, xrpcerr.GenericError(rmErr), http.StatusInternalServerError)
+	vcs, err := x.Db.GetRepoVCS(repoDid)
+	if err != nil {
+		l.Error("looking up repository VCS", "error", err.Error())
+		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
+	}
+	alreadyQuarantined := false
+	if vcs == repoident.VCSJujutsu {
+		quarantined, quarantineErr := x.Db.RepoIsQuarantined(repoDid)
+		if quarantineErr != nil {
+			writeError(w, xrpcerr.GenericError(quarantineErr), http.StatusInternalServerError)
+			return
+		}
+		alreadyQuarantined = quarantined
+	}
+
+	if x.HostDrivers == nil {
+		writeError(w, xrpcerr.GenericError(fmt.Errorf("repository host drivers are unavailable")), http.StatusInternalServerError)
+		return
+	}
+	hostDriver, err := x.HostDrivers.For(vcs)
+	if err != nil {
+		writeError(w, xrpcerr.UnsupportedVCSError(vcs.String(), "delete"), http.StatusUnprocessableEntity)
+		return
+	}
+	if !alreadyQuarantined {
+		if err := hostDriver.Delete(r.Context(), repoDid, repoPath); err != nil {
+			l.Error("deleting repository", "vcs", vcs, "error", err.Error())
+			writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
+			return
+		}
+		if vcs == repoident.VCSJujutsu {
+			if err := x.Db.MarkRepoQuarantined(repoDid); err != nil {
+				if restoreErr := hostDriver.Restore(r.Context(), repoDid, repoPath); restoreErr != nil {
+					l.Error("failed to compensate quarantine marker failure", "error", restoreErr.Error())
+				}
+				l.Error("failed to mark repository quarantined", "error", err.Error())
+				writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
+				return
+			}
+		}
 	}
 
 	if rbacErr := x.Enforcer.WipeRepoPolicies(rbac.ThisServer, repoDid); rbacErr != nil {
@@ -105,10 +142,12 @@ func (x *Xrpc) DeleteRepo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if delErr := x.Db.DeleteRepoKey(repoDid); delErr != nil {
-		l.Error("failed to delete repo key", "error", delErr.Error())
-		writeError(w, xrpcerr.GenericError(delErr), http.StatusInternalServerError)
-		return
+	if vcs == repoident.VCSGit {
+		if err := x.Db.DeleteRepoKey(repoDid); err != nil {
+			l.Error("failed to delete repo key", "error", err.Error())
+			writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
+			return
+		}
 	}
 
 	w.WriteHeader(http.StatusOK)

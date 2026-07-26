@@ -1,6 +1,11 @@
 package repoinfo
 
-import "testing"
+import (
+	"slices"
+	"testing"
+
+	"tangled.org/core/repoident"
+)
 
 func TestSlug(t *testing.T) {
 	cases := []struct {
@@ -42,5 +47,22 @@ func TestFullNameWithoutAt_FlattensDid(t *testing.T) {
 	info := RepoInfo{OwnerDid: "did:plc:boltless", Name: "nautilus", Rkey: "nautilus"}
 	if got, want := info.FullNameWithoutAt(), "did-plc-boltless/nautilus"; got != want {
 		t.Errorf("FullNameWithoutAt() = %q, want %q", got, want)
+	}
+}
+
+func TestGetTabsHidesGitOnlyTabsForJujutsu(t *testing.T) {
+	info := RepoInfo{
+		VCS:   repoident.VCSJujutsu,
+		Roles: RolesInRepo{Roles: []string{"repo:settings"}},
+	}
+
+	tabs := info.GetTabs()
+	names := make([]string, 0, len(tabs))
+	for _, tab := range tabs {
+		names = append(names, tab[0])
+	}
+
+	if !slices.Equal(names, []string{"overview", "issues", "settings"}) {
+		t.Fatalf("native tabs = %v, want overview, issues, settings", names)
 	}
 }

@@ -89,6 +89,12 @@ func (rp *Repo) Log(w http.ResponseWriter, r *http.Request) {
 		l.Error("failed to fully resolve repo", "err", err)
 		return
 	}
+	ref := chi.URLParam(r, "ref")
+	ref, _ = url.PathUnescape(ref)
+	if f.IsJujutsu() {
+		rp.nativeIndex(w, r, f, ref, "")
+		return
+	}
 
 	page := 1
 	if r.URL.Query().Get("page") != "" {
@@ -97,9 +103,6 @@ func (rp *Repo) Log(w http.ResponseWriter, r *http.Request) {
 			page = 1
 		}
 	}
-
-	ref := chi.URLParam(r, "ref")
-	ref, _ = url.PathUnescape(ref)
 
 	xrpcc := rp.knotMirrorXRPCClient()
 
