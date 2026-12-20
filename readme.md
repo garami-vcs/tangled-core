@@ -1,3 +1,10 @@
+> [!WARNING]
+> This is an unofficial, unmaintained fork of [Tangled](https://tangled.org/tangled.org/core). It
+> adds experimental support for hosting Jujutsu repositories natively, without Git, using
+> [Garami](https://github.com/garami-vcs/garami). It was written largely with AI assistance and has
+> not been independently reviewed for security. See the
+> [local setup guide](docs/native-jj-local.md) to try it.
+
 # Tangled
 
 https://tangled.org
